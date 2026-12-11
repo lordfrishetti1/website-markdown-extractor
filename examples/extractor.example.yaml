@@ -1,0 +1,107 @@
+configVersion: 1
+
+defaults:
+  outputMode: flat-per-site
+  filenameSource: title
+  rerunPolicy: changed
+  modifiedOutputAction: review
+  missingSourceAction: preserve
+  preserveEstablishedNames: true
+  deleteMissingOutputs: false
+  collisionStrategy: meaningful-path
+  stableSuffixFallback: true
+  preserveLinks: true
+  preserveImages: true
+  preserveTables: true
+  lowConfidenceAction: review
+  minimumContentCharacters: 200
+  maximumLinkDensity: 0.60
+
+profiles:
+  article-main:
+    contentSelectors:
+      - "main article"
+      - "article"
+      - "#main-content"
+      - ".entry-content"
+    titleSelectors:
+      - "article h1"
+      - "main h1"
+      - "h1"
+    authorSelectors:
+      - ".author"
+      - ".byline"
+    dateSelectors:
+      - "time"
+      - ".published"
+      - ".date"
+    excludeSelectors:
+      - "nav"
+      - ".advertisement"
+      - ".social-share"
+      - ".related-posts"
+
+  historical-table:
+    contentSelectors:
+      - "table.content"
+      - "td.maintext"
+    titleSelectors:
+      - "h1"
+      - "font.title"
+    excludeSelectors:
+      - "table.navigation"
+      - "td.sidebar"
+
+websites:
+  - name: "church.org"
+    match:
+      sourceDirectories:
+        - "church.org"
+      hostnames:
+        - "church.org"
+        - "www.church.org"
+    output:
+      directoryName: "church.org"
+      mode: flat-per-site
+    profile: article-main
+    rules:
+      - name: "Articles"
+        match:
+          paths:
+            - "articles/**"
+        contentSelectors:
+          - "#article-body"
+          - ".article-content"
+        titleSelectors:
+          - "#article-title"
+          - "h1"
+
+      - name: "Sermons"
+        match:
+          paths:
+            - "sermons/**"
+        contentSelectors:
+          - ".sermon-text"
+        titleSelectors:
+          - ".sermon-title"
+          - "h1"
+
+      - name: "Legacy Table Pages"
+        match:
+          paths:
+            - "legacy/**"
+        profile: historical-table
+
+    overrides:
+      - match:
+          path: "legacy/old-sermons/**"
+        contentSelectors:
+          - "td.sermon"
+        excludeSelectors:
+          - "table.navigation"
+
+      - match:
+          path: "articles/1998/special.html"
+        contentSelectors:
+          - "#special-article"
+        requireContentMatch: true

@@ -1,0 +1,438 @@
+using AngleSharp.Dom;
+using WebsiteMarkdownExtractor.Configuration;
+using WebsiteMarkdownExtractor.Discovery;
+using WebsiteMarkdownExtractor.Safety;
+
+namespace WebsiteMarkdownExtractor.Tests.Discovery;
+
+public sealed class BoilerplateDetectionServiceTests
+{
+    private static readonly string LongProse = string.Join(
+        " ",
+        Enumerable.Repeat(
+            "The historical document explains its subject with context, evidence, and careful detail.",
+            8));
+
+    private readonly BoilerplateDetectionService _detector = new();
+
+    [Fact]
+    public async Task ExcludesRecurringNavigationAndFooterButPreservesRepeatedArticleText()
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/one.html", ArticlePage("First", LongProse));
+        fixture.WriteSource("church.org/two.html", ArticlePage("Second", LongProse));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
+        var selection = SelectContent(page.Document!);
+
+        var result = _detector.Detect(
+            templates,
+            pages,
+            page,
+            Classify(page, selection),
+            selection);
+
+        Assert.Equal(2, result.PeerPageCount);
+        Assert.Contains(result.ExcludedElements, element => element.ClassList.Contains("site-header"));
+        Assert.Contains(result.ExcludedElements, element => element.ClassList.Contains("site-footer"));
+        var repeatedArticleParagraph = Assert.Single(result.Decisions.Where(decision =>
+            decision.Element.TagName.Equals("P", StringComparison.OrdinalIgnoreCase) &&
+            decision.Element.TextContent.Trim() == LongProse));
+        Assert.Equal(BoilerplateDisposition.Preserve, repeatedArticleParagraph.Disposition);
+        Assert.True(repeatedArticleParagraph.RepeatedWithinTemplate);
+        Assert.Contains(repeatedArticleParagraph.Evidence, item => item.Signal == "repeated-template-text");
+    }
+
+    [Theory]
+    [InlineData("multi-table")]
+    [InlineData("single-cell-table")]
+    [InlineData("body-direct")]
+    [InlineData("nested-content")]
+    public async Task PreservesLegacyLayoutsAndMeaningfulContentRegardlessOfMarkup(string layout)
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/one.html", LegacyPage(layout, "First"));
+        fixture.WriteSource("church.org/two.html", LegacyPage(layout, "Second"));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
+        var selection = layout == "nested-content" ? SelectContent(page.Document!) : null;
+
+        var result = _detector.Detect(
+            templates,
+            pages,
+            page,
+            Classify(page, selection),
+            selection);
+
+        Assert.DoesNotContain(result.Decisions, decision =>
+            decision.Disposition == BoilerplateDisposition.Exclude &&
+            (decision.Element.TagName.Equals("TABLE", StringComparison.OrdinalIgnoreCase) ||
+             decision.Element.TagName.Equals("TD", StringComparison.OrdinalIgnoreCase) ||
+             decision.Element.TagName.Equals("BODY", StringComparison.OrdinalIgnoreCase) ||
+             decision.Element.ClassList.Contains("article-content")));
+
+        if (layout is "multi-table" or "single-cell-table")
+        {
+            Assert.Contains(result.Decisions, decision =>
+                decision.Element.TagName.Equals("TABLE", StringComparison.OrdinalIgnoreCase) &&
+                decision.Disposition == BoilerplateDisposition.Preserve);
+            Assert.Contains(result.Decisions, decision =>
+                decision.Element.TagName.Equals("TD", StringComparison.OrdinalIgnoreCase) &&
+                decision.Disposition == BoilerplateDisposition.Preserve);
+        }
+        else if (layout == "body-direct")
+        {
+            Assert.Contains(result.Decisions, decision =>
+                decision.Element.TagName.Equals("BODY", StringComparison.OrdinalIgnoreCase) &&
+                decision.Disposition == BoilerplateDisposition.Preserve);
+        }
+        else
+        {
+            Assert.Contains(result.Decisions, decision =>
+                decision.Element.ClassList.Contains("article-content") &&
+                decision.Disposition == BoilerplateDisposition.Preserve);
+            Assert.Contains(result.Decisions, decision =>
+                decision.Element.TagName.Equals("SECTION", StringComparison.OrdinalIgnoreCase) &&
+                decision.Disposition == BoilerplateDisposition.Preserve);
+        }
+    }
+
+    [Fact]
+    public async Task ExplicitResolvedExcludeSelectorsAreReturnedAsHighConfidenceRecommendations()
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/one.html", ArticlePage("First", LongProse, includeCustomBlock: true));
+        fixture.WriteSource("church.org/two.html", ArticlePage("Second", LongProse, includeCustomBlock: true));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
+        var selection = SelectContent(page.Document!);
+        var configuration = ResolveExcludeConfiguration(inventory, page, ".custom-exclude");
+        Assert.False(configuration.NeedsReview);
+        Assert.Contains(".custom-exclude", configuration.Profile.ExcludeSelectors.Value);
+
+        var result = _detector.Detect(
+            templates,
+            pages,
+            page,
+            Classify(page, selection),
+            selection,
+            configuration);
+
+        var excluded = Assert.Single(result.Decisions.Where(decision =>
+            decision.Element.ClassList.Contains("custom-exclude")));
+        Assert.Equal(BoilerplateDisposition.Exclude, excluded.Disposition);
+        Assert.Equal(BoilerplateConfidenceCategory.High, excluded.Confidence);
+        Assert.Contains(excluded.Evidence, item => item.Signal == "configured-exclude-selector");
+    }
+
+    [Fact]
+    public async Task RecurrenceCountsOnlyPagesInTheTargetTemplate()
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/article-one.html", TemplateArticlePage("First"));
+        fixture.WriteSource("church.org/article-two.html", TemplateArticlePage("Second"));
+        fixture.WriteSource("church.org/list-one.html", TemplateListingPage("Recent"));
+        fixture.WriteSource("church.org/list-two.html", TemplateListingPage("Older"));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        Assert.Equal(2, templates.Templates.Count);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("article-one.html", StringComparison.Ordinal));
+        var targetTemplate = Assert.Single(templates.Templates.Where(template =>
+            template.PagePaths.Contains(page.SourceRelativePath)));
+        Assert.Equal(2, targetTemplate.PagePaths.Count);
+        Assert.All(targetTemplate.PagePaths, path => Assert.Contains(pages, loadedPage =>
+            loadedPage.SourceRelativePath == path && IsUsable(loadedPage)));
+        var selection = SelectContent(page.Document!);
+
+        var result = _detector.Detect(
+            templates,
+            pages,
+            page,
+            Classify(page, selection),
+            selection);
+
+        Assert.Equal(2, result.PeerPageCount);
+        Assert.Equal(2, targetTemplate.PagePaths.Count);
+        Assert.Contains(result.Decisions, decision =>
+            decision.Element.ClassList.Contains("site-footer") &&
+            decision.Evidence.Any(item =>
+                item.Signal == "repeated-template-structure" &&
+                item.Description.Contains("2 of 2 pages", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task IgnoresLoadedPagesOutsideTheDiscoveredWebsite()
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/one.html", ArticlePage("First", LongProse));
+        fixture.WriteSource("church.org/two.html", ArticlePage("Second", LongProse));
+        fixture.WriteSource("example.net/one.html", ArticlePage("Other first", LongProse));
+        fixture.WriteSource("example.net/two.html", ArticlePage("Other second", LongProse));
+        var (churchInventory, churchPages) = await fixture.LoadSiteAsync("church.org");
+        var (_, otherPages) = await fixture.LoadSiteAsync("example.net");
+        var templates = new TemplateDiscoveryService().Discover(churchInventory, churchPages);
+        var page = churchPages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
+        var selection = SelectContent(page.Document!);
+
+        var result = _detector.Detect(
+            templates,
+            churchPages.Concat(otherPages).ToArray(),
+            page,
+            Classify(page, selection),
+            selection);
+
+        Assert.Equal(2, result.PeerPageCount);
+        Assert.Contains(result.Diagnostics, message =>
+            message.Contains("outside this website", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PriorLowConfidenceClassificationWithholdsAutomaticExclusions()
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/one.html", ArticlePage("First", LongProse));
+        fixture.WriteSource("church.org/two.html", ArticlePage("Second", LongProse));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
+        var selection = SelectContent(page.Document!);
+        var uncertainClassification = new ErrorPageClassifier().Classify(
+            page.SourceRelativePath,
+            page.Document,
+            new ExtractorConfiguration(),
+            selection,
+            new[]
+            {
+                new HtmlDecodingDiagnostic("Synthetic decoding warning.", IsError: false, RequiresReview: true)
+            });
+
+        var result = _detector.Detect(
+            templates,
+            pages,
+            page,
+            uncertainClassification,
+            selection);
+
+        Assert.Empty(result.ExcludedElements);
+        Assert.True(result.RequiresReview);
+        Assert.Contains(result.Decisions, decision =>
+            decision.Element.ClassList.Contains("site-header") &&
+            decision.Disposition == BoilerplateDisposition.NeedsReview);
+    }
+
+    [Fact]
+    public async Task RepeatedDocumentNoteInFooterIsNotExcludedBasedOnLocationAndRecurrenceAlone()
+    {
+        const string note = "A private family recollection written in 1899 and preserved with this document.";
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/one.html", PageWithFooterNote("First", note));
+        fixture.WriteSource("church.org/two.html", PageWithFooterNote("Second", note));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
+        var selection = SelectContent(page.Document!);
+
+        var result = _detector.Detect(
+            templates,
+            pages,
+            page,
+            Classify(page, selection),
+            selection);
+
+        var footer = Assert.Single(result.Decisions.Where(decision =>
+            decision.Element.TagName.Equals("FOOTER", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(BoilerplateDisposition.NeedsReview, footer.Disposition);
+        Assert.DoesNotContain(result.ExcludedElements, element =>
+            element.TagName.Equals("FOOTER", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static ContentCandidateSelectionResult SelectContent(IDocument document)
+    {
+        var configuration = new ExtractorConfiguration();
+        var resolution = new PageConfigurationResolver().Resolve(configuration, new PageMatchContext
+        {
+            WebsiteName = "test",
+            SourceDirectory = "test",
+            RelativeSourcePath = "page.html",
+            Document = document
+        });
+        return new ContentCandidateScoringService().Select(document, resolution);
+    }
+
+    private static ErrorPageClassificationResult Classify(
+        HtmlDocumentLoadResult page,
+        ContentCandidateSelectionResult? selection) =>
+        new ErrorPageClassifier().Classify(
+            page.SourceRelativePath,
+            page.Document,
+            new ExtractorConfiguration(),
+            selection,
+            page.Diagnostics);
+
+    private static bool IsUsable(HtmlDocumentLoadResult page) =>
+        page.Document is not null && page.IsSuccessful && !page.RequiresReview;
+
+    private static PageConfigurationResolution ResolveExcludeConfiguration(
+        WebsiteHtmlFileInventory inventory,
+        HtmlDocumentLoadResult page,
+        string selector)
+    {
+        var configuration = new ExtractorConfiguration { ConfigVersion = 1 };
+        configuration.Profiles["configured"] = new ExtractionProfile
+        {
+            ExcludeSelectors = new List<string> { selector }
+        };
+        configuration.Websites.Add(new WebsiteConfiguration
+        {
+            Name = inventory.Website.Name,
+            Profile = "configured"
+        });
+        return new PageConfigurationResolver().Resolve(configuration, new PageMatchContext
+        {
+            WebsiteName = inventory.Website.Name,
+            SourceDirectory = inventory.Website.SourceDirectory,
+            RelativeSourcePath = page.SourceRelativePath,
+            Document = page.Document
+        });
+    }
+
+    private static string ArticlePage(string title, string paragraph, bool includeCustomBlock = false) => $$"""
+        <!doctype html>
+        <html>
+          <body>
+            <header class="site-header"><nav class="primary-nav"><a href="/">Home</a><a href="/about">About</a><a href="/contact">Contact</a></nav></header>
+            <main role="main">
+              <article class="article-content">
+                <h1>{{title}}</h1>
+                <p>{{paragraph}}</p>
+                <p>A second article paragraph provides further historical detail for readers.</p>
+              </article>
+              {{(includeCustomBlock ? "<div class=\"custom-exclude\">A specifically configured element.</div>" : string.Empty)}}
+            </main>
+            <footer class="site-footer"><span>© 2026 Example Archive.</span><a href="/contact">Contact the archive</a></footer>
+          </body>
+        </html>
+        """;
+
+    private static string TemplateArticlePage(string title) => $$"""
+        <!doctype html>
+        <html>
+          <body>
+            <header class="site-header"><nav class="primary-nav"><a href="/">Home</a><a href="/about">About</a><a href="/contact">Contact</a></nav></header>
+            <main role="main"><article id="story" class="article story">
+              <h1>{{title}}</h1>
+              <p>{{LongProse}}</p>
+              <p>A second paragraph appears in each historical article.</p>
+            </article></main>
+            <footer class="site-footer"><span>© 2026 Example Archive.</span><a href="/contact">Contact the archive</a></footer>
+          </body>
+        </html>
+        """;
+
+    private static string TemplateListingPage(string title) => $$"""
+        <!doctype html>
+        <html>
+          <body>
+            <header class="site-header"><nav class="primary-nav"><a href="/">Home</a><a href="/about">About</a><a href="/contact">Contact</a></nav></header>
+            <main role="main"><section class="listing">
+              <h1>{{title}}</h1>
+              <ul><li><a href="/first">First destination</a></li><li><a href="/second">Second destination</a></li></ul>
+            </section></main>
+            <footer class="site-footer"><span>© 2026 Example Archive.</span><a href="/contact">Contact the archive</a></footer>
+          </body>
+        </html>
+        """;
+
+    private static string PageWithFooterNote(string title, string note) => $$"""
+        <!doctype html>
+        <html>
+          <body>
+            <main><article><h1>{{title}}</h1><p>{{LongProse}}</p></article></main>
+            <footer class="page-note">{{note}}</footer>
+          </body>
+        </html>
+        """;
+
+    private static string LegacyPage(string layout, string title)
+    {
+        var article = layout switch
+        {
+            "multi-table" => $$"""
+                <main><table class="archive-layout"><tbody><tr><td><h1>{{title}}</h1><p>{{LongProse}}</p></td><td>Document-specific note.</td></tr></tbody></table></main>
+                """,
+            "single-cell-table" => $$"""
+                <main><table class="archive-layout"><tbody><tr><td><h1>{{title}}</h1><p>{{LongProse}}</p></td></tr></tbody></table></main>
+                """,
+            "body-direct" => $$"""
+                <h1>{{title}}</h1>{{LongProse}}
+                """,
+            "nested-content" => $$"""
+                <main><div class="content-wrapper"><article class="article-content"><section><h1>{{title}}</h1><p>{{LongProse}}</p></section></article></div></main>
+                """,
+            _ => throw new ArgumentOutOfRangeException(nameof(layout), layout, "Unknown synthetic layout.")
+        };
+
+        return $$"""
+            <!doctype html>
+            <html>
+              <body>
+                <header class="site-header"><nav class="primary-nav"><a href="/">Home</a><a href="/about">About</a><a href="/contact">Contact</a></nav></header>
+                {{article}}
+                <footer class="site-footer"><span>© 2026 Example Archive.</span><a href="/contact">Contact the archive</a></footer>
+              </body>
+            </html>
+            """;
+    }
+
+    private sealed class BoilerplateFixture : IDisposable
+    {
+        private readonly string _root = Path.Combine(
+            Path.GetTempPath(),
+            $"WebsiteMarkdownExtractor.BoilerplateTests-{Guid.NewGuid():N}");
+
+        public string SourceRoot { get; }
+        public string OutputRoot { get; }
+
+        public BoilerplateFixture()
+        {
+            SourceRoot = Directory.CreateDirectory(Path.Combine(_root, "source")).FullName;
+            OutputRoot = Directory.CreateDirectory(Path.Combine(_root, "output")).FullName;
+        }
+
+        public void WriteSource(string relativePath, string content)
+        {
+            var path = Path.Combine(SourceRoot, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, content);
+        }
+
+        public async Task<(WebsiteHtmlFileInventory Inventory, IReadOnlyList<HtmlDocumentLoadResult> Pages)> LoadSiteAsync(
+            string siteName)
+        {
+            var collection = new WebsiteDiscoveryService().Discover(SourceRoot);
+            var safety = new PathSafetyValidator(SourceRoot, OutputRoot);
+            var result = new HtmlFileDiscoveryService().Discover(collection, safety);
+            var inventory = Assert.Single(result.Websites.Where(site =>
+                site.Website.Name.Equals(siteName, StringComparison.OrdinalIgnoreCase)));
+            var loader = new HtmlDocumentLoader();
+            var pages = new List<HtmlDocumentLoadResult>();
+            foreach (var file in inventory.HtmlFiles)
+            {
+                pages.Add(await loader.LoadAsync(file, inventory.Website));
+            }
+
+            return (inventory, pages);
+        }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(_root))
+            {
+                Directory.Delete(_root, recursive: true);
+            }
+        }
+    }
+}
