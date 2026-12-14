@@ -71,6 +71,9 @@ public sealed class PerSiteManifestPageEntry
     /// <summary>Content selector used for extraction.</summary>
     public string? ContentSelector { get; set; }
 
+    /// <summary>Extraction method used when no CSS selector is the defining source.</summary>
+    public string? ExtractionMethod { get; set; }
+
     /// <summary>Extraction confidence (0.0 to 1.0).</summary>
     public double? ExtractionConfidence { get; set; }
 
@@ -173,6 +176,12 @@ public sealed class CollectionManifestWebsiteEntry
     /// <summary>Whether this website discovery is ambiguous.</summary>
     public bool IsAmbiguous { get; set; }
 
+    /// <summary>Configured website name that established this mapping, if any.</summary>
+    public string? ConfiguredWebsiteName { get; set; }
+
+    /// <summary>Evidence used to discover or classify this website.</summary>
+    public IReadOnlyList<ManifestDiscoveryEvidence> DiscoveryEvidence { get; set; } = Array.Empty<ManifestDiscoveryEvidence>();
+
     /// <summary>HTML files discovered for this website.</summary>
     public int DiscoveredFiles { get; set; }
 
@@ -187,7 +196,18 @@ public sealed class CollectionManifestWebsiteEntry
 
     /// <summary>Warnings for this website.</summary>
     public IReadOnlyList<string> Warnings { get; set; } = Array.Empty<string>();
+
+    /// <summary>References to reports produced for this website.</summary>
+    public IReadOnlyList<string> ReportReferences { get; set; } = Array.Empty<string>();
 }
+
+/// <summary>
+/// Discovery evidence persisted in a collection manifest.
+/// </summary>
+public sealed record ManifestDiscoveryEvidence(
+    string Type,
+    string Detail,
+    string? SourceRelativePath);
 
 /// <summary>
 /// Represents the collection-level manifest.
@@ -209,6 +229,9 @@ public sealed class CollectionManifest
     /// <summary>All discovered websites.</summary>
     public required IReadOnlyList<CollectionManifestWebsiteEntry> Websites { get; set; }
 
+    /// <summary>Configured website names that were part of the run.</summary>
+    public IReadOnlyList<string> ConfiguredWebsites { get; set; } = Array.Empty<string>();
+
     /// <summary>Total websites discovered.</summary>
     public int TotalWebsitesDiscovered { get; set; }
 
@@ -229,6 +252,9 @@ public sealed class CollectionManifest
 
     /// <summary>Collection-level warnings.</summary>
     public IReadOnlyList<string> Warnings { get; set; } = Array.Empty<string>();
+
+    /// <summary>References to collection-level reports produced by the run.</summary>
+    public IReadOnlyList<string> ReportReferences { get; set; } = Array.Empty<string>();
 
     /// <summary>Timestamp of manifest creation (may be null if not tracked).</summary>
     public DateTime? CreatedAt { get; set; }

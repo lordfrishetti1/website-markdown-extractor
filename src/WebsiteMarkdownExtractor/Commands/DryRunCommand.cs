@@ -1,0 +1,528 @@
+using System.Text.Json;
+using WebsiteMarkdownExtractor.Configuration;
+using WebsiteMarkdownExtractor.Discovery;
+using WebsiteMarkdownExtractor.Manifests;
+using WebsiteMarkdownExtractor.Naming;
+using WebsiteMarkdownExtractor.Reporting;
+using WebsiteMarkdownExtractor.Reruns;
+using WebsiteMarkdownExtractor.Safety;
+
+namespace WebsiteMarkdownExtractor.Commands;
+
+public sealed class DryRunCommand
+{
+    private readonly YamlConfigurationLoader _loader = new();
+    private readonly ConfigurationValidator _validator = new();
+    private readonly WebsiteDiscoveryService _websiteDiscovery = new();
+    private readonly HtmlFileDiscoveryService _htmlDiscovery = new();
+    private readonly HtmlDocumentLoader _htmlLoader = new();
+    private readonly TemplateDiscoveryService _templateDiscovery = new();
+    private readonly PageConfigurationResolver _configurationResolver = new();
+    private readonly ContentCandidateScoringService _candidateScoring = new();
+    private readonly ErrorPageClassifier _errorClassifier = new();
+    private readonly PageTitleDetectionService _titleDetector = new();
+    private readonly FilenameSanitizer _filenameSanitizer = new();
+
+    public async Task<int> RunAsync(
+        string[] args,
+        TextWriter standardOutput,
+        TextWriter standardError,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        ArgumentNullException.ThrowIfNull(standardOutput);
+        ArgumentNullException.ThrowIfNull(standardError);
+
+        if (args.Length != 6 ||
+            !string.Equals(args[0], "--source", StringComparison.Ordinal) ||
+            !string.Equals(args[2], "--output", StringComparison.Ordinal) ||
+            !string.Equals(args[4], "--config", StringComparison.Ordinal))
+        {
+            standardError.WriteLine(
+                "Usage: WebsiteMarkdownExtractor dry-run --source <path> --output <path> --config <path>");
+            return 2;
+        }
+
+        var sourceArgument = args[1];
+        var outputArgument = args[3];
+        var configArgument = args[5];
+
+        try
+        {
+            if (!Directory.Exists(sourceArgument))
+            {
+                standardError.WriteLine($"Source root must exist and be a directory: {sourceArgument}");
+                return 1;
+            }
+
+            var sourceRoot = Path.GetFullPath(sourceArgument);
+            var configuration = _loader.Load(configArgument);
+            var validation = _validator.Validate(configuration, configArgument);
+            if (!validation.IsValid)
+            {
+                foreach (var diagnostic in validation.Errors)
+                    standardError.WriteLine(diagnostic);
+                return 1;
+            }
+
+            var pathSafety = new PathSafetyValidator(sourceRoot, outputArgument);
+            var collection = _websiteDiscovery.Discover(pathSafety.SourceRoot, configuration);
+            if (!collection.IsValid)
+            {
+                foreach (var diagnostic in collection.Diagnostics.Where(item => item.IsError))
+                    standardError.WriteLine(diagnostic.Message);
+                return 1;
+            }
+
+            var htmlDiscovery = _htmlDiscovery.Discover(collection, pathSafety);
+            if (!htmlDiscovery.IsValid)
+            {
+                foreach (var diagnostic in htmlDiscovery.Diagnostics.Where(item => item.IsError))
+                    standardError.WriteLine(diagnostic.Message);
+                return 1;
+            }
+
+            var allPageStates = new List<DryRunPageState>();
+            var allReportPages = new List<PageReportEntry>();
+            var reportLocations = new List<string>();
+            var totalConvertedOrProposed = 0;
+
+            foreach (var inventory in htmlDiscovery.Websites
+                         .OrderBy(item => item.Website.Name, StringComparer.OrdinalIgnoreCase)
+                         .ThenBy(item => item.Website.Name, StringComparer.Ordinal))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var loadedPages = new List<HtmlDocumentLoadResult>();
+                foreach (var file in inventory.HtmlFiles
+                             .OrderBy(file => file.SourceRelativePath, StringComparer.OrdinalIgnoreCase)
+                             .ThenBy(file => file.SourceRelativePath, StringComparer.Ordinal))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    loadedPages.Add(await _htmlLoader.LoadAsync(
+                        file,
+                        inventory.Website,
+                        configuration,
+                        cancellationToken));
+                }
+
+                var templates = _templateDiscovery.Discover(inventory, loadedPages);
+                var namingEntries = new List<PageNamingEntry>();
+                var loadedUsable = loadedPages
+                    .Where(page => page.Document is not null &&
+                                   page.IsSuccessful &&
+                                   !page.RequiresReview)
+                    .OrderBy(page => page.SourceRelativePath, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(page => page.SourceRelativePath, StringComparer.Ordinal)
+                    .ToArray();
+
+                foreach (var page in loadedUsable)
+                {
+                    var discoveredTemplate = templates.Templates.FirstOrDefault(template =>
+                        template.PagePaths.Contains(
+                            page.SourceRelativePath,
+                            OperatingSystem.IsWindows()
+                                ? StringComparer.OrdinalIgnoreCase
+                                : StringComparer.Ordinal));
+
+                    var pageConfiguration = _configurationResolver.Resolve(
+                        configuration,
+                        new PageMatchContext
+                        {
+                            WebsiteName = inventory.Website.Name,
+                            SourceDirectory = inventory.Website.SourceDirectory,
+                            RelativeSourcePath = page.SourceRelativePath,
+                            TemplateId = discoveredTemplate?.TemplateId,
+                            Document = page.Document
+                        });
+                    var candidates = _candidateScoring.Select(
+                        page.Document!,
+                        pageConfiguration,
+                        discoveredTemplate);
+                    var classification = _errorClassifier.Classify(
+                        page.SourceRelativePath,
+                        page.Document,
+                        configuration,
+                        candidates,
+                        page.Diagnostics
+                            .Select(diagnostic => new HtmlDecodingDiagnostic(
+                                diagnostic.Message,
+                                diagnostic.IsError,
+                                diagnostic.RequiresReview))
+                            .ToArray(),
+                        discoveredTemplate);
+                    var title = _titleDetector.Detect(
+                        templates,
+                        loadedPages,
+                        page,
+                        classification,
+                        candidates,
+                        pageConfiguration);
+
+                    var titleText = title.Title ?? "document";
+                    var sanitized = _filenameSanitizer.SanitizeFilename(titleText);
+                    var baseName = Path.GetFileNameWithoutExtension(sanitized);
+                    namingEntries.Add(new PageNamingEntry
+                    {
+                        SourceSite = inventory.Website.Name,
+                        SourceHtml = page.SourceRelativePath,
+                        Title = titleText,
+                        SanitizedBaseName = baseName,
+                        MeaningfulPathComponents = BuildMeaningfulComponents(page.SourceRelativePath)
+                    });
+                }
+
+                var establishedNames = ReadEstablishedNames(pathSafety, inventory.Website);
+                var detector = new CollisionDetector();
+                var resolver = new CollisionResolver(detector, _filenameSanitizer);
+                var namingPlanner = new NamingPlanner(detector, resolver);
+                var namingPlan = namingPlanner.CreateNamingPlan(
+                    inventory.Website.Name,
+                    namingEntries,
+                    establishedNames);
+
+                var manifest = ReadPerSiteManifest(pathSafety, inventory.Website);
+                var manifestPages = manifest?.Pages
+                    .ToDictionary(page => page.SourceHtml, StringComparer.OrdinalIgnoreCase)
+                    ?? new Dictionary<string, PerSiteManifestPageEntry>(StringComparer.OrdinalIgnoreCase);
+
+                var sitePageStates = new List<DryRunPageState>();
+                var siteReportPages = new List<PageReportEntry>();
+
+                foreach (var loadedPage in loadedPages
+                             .OrderBy(page => page.SourceRelativePath, StringComparer.OrdinalIgnoreCase)
+                             .ThenBy(page => page.SourceRelativePath, StringComparer.Ordinal))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    var namingEntry = namingPlan.GetEntry(loadedPage.SourceRelativePath);
+                    var finalName = namingEntry?.FinalBaseName;
+                    var relativeOutputPath = finalName is null
+                        ? null
+                        : $"{inventory.Website.OutputDirectoryName}/{finalName}.md";
+                    var destination = relativeOutputPath is null
+                        ? null
+                        : Path.Combine(pathSafety.OutputRoot,
+                            relativeOutputPath.Replace('/', Path.DirectorySeparatorChar));
+
+                    var sourceFingerprint = loadedPage.Document is null
+                        ? null
+                        : ComputeSourceFingerprint(FindAbsolutePath(inventory, loadedPage.SourceRelativePath));
+                    manifestPages.TryGetValue(loadedPage.SourceRelativePath, out var manifestEntry);
+
+                    OutputOwnershipStatus? ownership = null;
+                    if (destination is not null && File.Exists(destination))
+                    {
+                        var ownershipVerifier = new OutputOwnershipVerifier(pathSafety);
+                        var ownershipResult = ownershipVerifier.Verify(
+                            destination,
+                            manifestEntry,
+                            inventory.Website.Name,
+                            loadedPage.SourceRelativePath,
+                            relativeOutputPath);
+                        ownership = ownershipResult.Status;
+                    }
+
+                    var rerunDecision = new RerunPlanner().Plan(new RerunInputs(
+                        SourceExists: File.Exists(FindAbsolutePath(inventory, loadedPage.SourceRelativePath)),
+                        CurrentSourceFingerprint: sourceFingerprint,
+                        ManifestSourceFingerprint: manifestEntry?.SourceFingerprint,
+                        ManifestOutputFingerprint: manifestEntry?.OutputFingerprint,
+                        PreserveEstablishedNames: configuration.Defaults.PreserveEstablishedNames,
+                        DeleteMissingOutputs: configuration.Defaults.DeleteMissingOutputs,
+                        RerunPolicy: configuration.Defaults.RerunPolicy,
+                        ModifiedOutputAction: configuration.Defaults.ModifiedOutputAction,
+                        MissingSourceAction: configuration.Defaults.MissingSourceAction,
+                        OwnershipStatus: ownership,
+                        OutputExists: destination is null ? null : File.Exists(destination)));
+
+                    if (namingEntry is null)
+                    {
+                        rerunDecision = new RerunDecision(
+                            RerunState.OutputMissing,
+                            RerunAction.RequiresReview,
+                            false,
+                            true,
+                            "NEEDS-REVIEW",
+                            "A safe proposed filename could not be planned.");
+                    }
+
+                    var warnings = loadedPage.Diagnostics
+                        .Where(diagnostic => diagnostic.RequiresReview || diagnostic.IsError)
+                        .Select(diagnostic => diagnostic.Message)
+                        .ToList();
+
+                    var pageState = new DryRunPageState
+                    {
+                        SourceSite = inventory.Website.Name,
+                        RelativeSourcePath = loadedPage.SourceRelativePath,
+                        ProposedAction = rerunDecision.ReportCode,
+                        FinalFilename = finalName is null ? "NEEDS-REVIEW" : finalName + ".md",
+                        RelativeOutputPath = relativeOutputPath ?? "",
+                        SourceFingerprintStatus = sourceFingerprint is null
+                            ? "unavailable"
+                            : (manifestEntry is null
+                                ? "new"
+                                : string.Equals(sourceFingerprint, manifestEntry.SourceFingerprint,
+                                    StringComparison.OrdinalIgnoreCase)
+                                    ? "unchanged"
+                                    : "changed"),
+                        OutputModificationStatus = ownership?.ToString() ?? "new",
+                        CollisionStatus = namingEntry?.CollisionGroupId is null
+                            ? "none"
+                            : (namingEntry.ResolutionMethod is null
+                                ? "collision"
+                                : $"collision-resolved:{namingEntry.ResolutionMethod}"),
+                        Warnings = warnings
+                    };
+                    sitePageStates.Add(pageState);
+                    allPageStates.Add(pageState);
+
+                    siteReportPages.Add(new PageReportEntry
+                    {
+                        SourceSite = inventory.Website.Name,
+                        RelativeSourcePath = loadedPage.SourceRelativePath,
+                        Status = rerunDecision.ReportCode,
+                        DetectedTitle = namingEntry?.Title,
+                        FinalFilename = pageState.FinalFilename,
+                        PreferredFilename = namingEntry?.SanitizedBaseName,
+                        CollisionStatus = pageState.CollisionStatus,
+                        SourceFingerprintStatus = pageState.SourceFingerprintStatus,
+                        OutputModificationStatus = pageState.OutputModificationStatus,
+                        Confidence = null,
+                        Warnings = warnings,
+                        FailureDetails = rerunDecision.Action == RerunAction.RequiresReview
+                            ? rerunDecision.Reason
+                            : null
+                    });
+
+                    if (rerunDecision.ShouldWrite)
+                        totalConvertedOrProposed++;
+                }
+
+                var missingManifestPages = manifest?.Pages
+                    .Where(page => !loadedPages.Any(loaded =>
+                        string.Equals(loaded.SourceRelativePath, page.SourceHtml,
+                            StringComparison.OrdinalIgnoreCase)))
+                    .ToArray() ?? Array.Empty<PerSiteManifestPageEntry>();
+
+                foreach (var missing in missingManifestPages)
+                {
+                    var missingPageState = new DryRunPageState
+                    {
+                        SourceSite = inventory.Website.Name,
+                        RelativeSourcePath = missing.SourceHtml,
+                        ProposedAction = "SOURCE-MISSING",
+                        FinalFilename = missing.FinalFilename + ".md",
+                        RelativeOutputPath = missing.RelativeOutputPath,
+                        SourceFingerprintStatus = "missing",
+                        OutputModificationStatus = "preserved",
+                        CollisionStatus = "none",
+                        Warnings = new[] { "Source file is missing; existing Markdown is preserved." }
+                    };
+                    sitePageStates.Add(missingPageState);
+                    allPageStates.Add(missingPageState);
+                    siteReportPages.Add(new PageReportEntry
+                    {
+                        SourceSite = inventory.Website.Name,
+                        RelativeSourcePath = missing.SourceHtml,
+                        Status = "SOURCE-MISSING",
+                        FinalFilename = missingPageState.FinalFilename,
+                        SourceFingerprintStatus = "missing",
+                        OutputModificationStatus = "preserved",
+                        Warnings = missingPageState.Warnings
+                    });
+                }
+
+                var siteTotals = BuildTotals(sitePageStates);
+                var conversionReport = new ConversionReport
+                {
+                    ReportVersion = "1",
+                    ProcessingMode = "dry-run",
+                    SourceSite = inventory.Website.Name,
+                    OutputDirectory = inventory.Website.OutputDirectoryName,
+                    Pages = siteReportPages,
+                    Totals = siteTotals
+                };
+                var reportResult = new ReportWriter(pathSafety).WriteConversionReport(
+                    Path.Combine(pathSafety.OutputRoot, inventory.Website.OutputDirectoryName),
+                    conversionReport);
+                reportLocations.AddRange(reportResult.WrittenPaths);
+            }
+
+            var totals = BuildTotals(allPageStates);
+            totals["proposed"] = totalConvertedOrProposed;
+            var collectionReport = new CollectionReport
+            {
+                ReportVersion = "1",
+                ProcessingMode = "dry-run",
+                Websites = collection.Websites.Select(site => site.Name).ToArray(),
+                Pages = allPageStates.Select(state => new PageReportEntry
+                {
+                    SourceSite = state.SourceSite,
+                    RelativeSourcePath = state.RelativeSourcePath,
+                    Status = state.ProposedAction,
+                    FinalFilename = state.FinalFilename,
+                    CollisionStatus = state.CollisionStatus,
+                    SourceFingerprintStatus = state.SourceFingerprintStatus,
+                    OutputModificationStatus = state.OutputModificationStatus,
+                    Warnings = state.Warnings
+                }).ToArray(),
+                Totals = totals
+            };
+            var collectionReportResult = new ReportWriter(pathSafety)
+                .WriteCollectionReport(pathSafety.OutputRoot, collectionReport);
+            reportLocations.AddRange(collectionReportResult.WrittenPaths);
+
+            var state = new DryRunState
+            {
+                StateVersion = "1",
+                ProcessingMode = "dry-run",
+                SourceRoot = pathSafety.SourceRoot,
+                OutputRoot = pathSafety.OutputRoot,
+                Pages = allPageStates,
+                Totals = totals
+            };
+            var stateJson = JsonSerializer.Serialize(state, new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+            });
+            var statePath = Path.Combine(pathSafety.OutputRoot, ".extractor", "dry-run-state.json");
+            var stateWrite = new AtomicOutputWriter(pathSafety)
+                .WriteUtf8Text(statePath, stateJson);
+            reportLocations.Add(stateWrite.DestinationPath);
+
+            standardOutput.WriteLine("Dry-run mode");
+            standardOutput.WriteLine($"Source root: {pathSafety.SourceRoot}");
+            standardOutput.WriteLine($"Output root: {pathSafety.OutputRoot}");
+            foreach (var action in totals.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                standardOutput.WriteLine($"  {action.Key}: {action.Value}");
+            standardOutput.WriteLine("Reports:");
+            foreach (var location in reportLocations.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+                standardOutput.WriteLine($"  {location}");
+
+            if (Directory.EnumerateFiles(pathSafety.OutputRoot, "*.md", SearchOption.AllDirectories)
+                .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}.extractor{Path.DirectorySeparatorChar}",
+                    StringComparison.OrdinalIgnoreCase))
+                .Any())
+            {
+                // Existing Markdown is preserved and is not evidence of this dry-run creating it.
+            }
+
+            return 0;
+        }
+        catch (OperationCanceledException)
+        {
+            standardError.WriteLine("Dry-run mode was cancelled.");
+            return 4;
+        }
+        catch (ConfigurationLoadException exception)
+        {
+            standardError.WriteLine(new ConfigurationDiagnostic(
+                exception.SourceName,
+                exception.Section,
+                exception.Property,
+                exception.Message));
+            return 1;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or PathSafetyException)
+        {
+            standardError.WriteLine($"Dry-run mode could not safely plan extraction: {exception.Message}");
+            return 1;
+        }
+    }
+
+    private static IReadOnlyList<string> BuildMeaningfulComponents(string sourceRelativePath)
+    {
+        var directory = Path.GetDirectoryName(sourceRelativePath.Replace('/', Path.DirectorySeparatorChar));
+        if (string.IsNullOrWhiteSpace(directory))
+            return Array.Empty<string>();
+
+        return directory.Split(
+                new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                StringSplitOptions.RemoveEmptyEntries)
+            .Reverse()
+            .ToArray();
+    }
+
+    private static Dictionary<string, int> BuildTotals(
+        IReadOnlyCollection<DryRunPageState> pages)
+    {
+        var totals = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["pages"] = pages.Count
+        };
+        foreach (var statusGroup in pages
+                     .GroupBy(page => page.ProposedAction, StringComparer.OrdinalIgnoreCase))
+        {
+            totals[statusGroup.Key] = statusGroup.Count();
+        }
+        return totals;
+    }
+
+    private static string? FindAbsolutePath(
+        WebsiteHtmlFileInventory inventory,
+        string sourceRelativePath)
+    {
+        return inventory.HtmlFiles
+            .FirstOrDefault(file =>
+                string.Equals(file.SourceRelativePath, sourceRelativePath,
+                    OperatingSystem.IsWindows()
+                        ? StringComparison.OrdinalIgnoreCase
+                        : StringComparison.Ordinal))
+            ?.AbsolutePath;
+    }
+
+    private static string? ComputeSourceFingerprint(string? absolutePath)
+    {
+        if (absolutePath is null || !File.Exists(absolutePath))
+            return null;
+        return FingerprintHelper.ComputeFullFingerprint(File.ReadAllBytes(absolutePath));
+    }
+
+    private static Dictionary<string, string> ReadEstablishedNames(
+        PathSafetyValidator pathSafety,
+        DiscoveredWebsite website)
+    {
+        var manifest = ReadPerSiteManifest(pathSafety, website);
+        if (manifest is null)
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        return manifest.Pages
+            .Where(page => !string.IsNullOrWhiteSpace(page.SourceHtml) &&
+                           !string.IsNullOrWhiteSpace(page.FinalFilename))
+            .GroupBy(page => page.SourceHtml, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                group => group.Key,
+                group => group.First().FinalFilename,
+                StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static PerSiteManifest? ReadPerSiteManifest(
+        PathSafetyValidator pathSafety,
+        DiscoveredWebsite website)
+    {
+        var manifestPath = Path.Combine(
+            pathSafety.OutputRoot,
+            website.OutputDirectoryName,
+            ".extractor",
+            "manifest.json");
+        if (!File.Exists(manifestPath))
+            return null;
+
+        try
+        {
+            var manifest = ManifestSerializer.DeserializePerSiteManifest(File.ReadAllText(manifestPath));
+            if (manifest is null)
+                return null;
+            var validation = ManifestBuilder.ValidatePerSiteManifest(manifest);
+            return validation.IsValid ? manifest : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}

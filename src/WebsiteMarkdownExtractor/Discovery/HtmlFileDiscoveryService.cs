@@ -10,6 +10,113 @@ public sealed class HtmlFileDiscoveryService
     private static readonly StringComparison PathComparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
+    public HtmlFileDiscoveryResult Discover(CollectionDiscoveryResult collection)
+    {
+        ArgumentNullException.ThrowIfNull(collection);
+        var sourceRoot = collection.SourceRoot;
+        if (!TryResolveReadOnlyRoot(sourceRoot, out var canonicalRoot))
+        {
+            return new HtmlFileDiscoveryResult(
+                sourceRoot,
+                Array.Empty<WebsiteHtmlFileInventory>(),
+                new[]
+                {
+                    new HtmlFileDiscoveryDiagnostic(
+                        null,
+                        "The collection source root could not be resolved safely.",
+                        IsError: true)
+                });
+        }
+
+        if (!PathsEqual(Path.GetFullPath(collection.SourceRoot), canonicalRoot))
+        {
+            return new HtmlFileDiscoveryResult(
+                sourceRoot,
+                Array.Empty<WebsiteHtmlFileInventory>(),
+                new[]
+                {
+                    new HtmlFileDiscoveryDiagnostic(
+                        null,
+                        "The collection discovery root could not be verified.",
+                        IsError: true)
+                });
+        }
+
+        var collectionDiagnostics = collection.Diagnostics
+            .Where(diagnostic => diagnostic.IsError)
+            .Select(diagnostic => new HtmlFileDiscoveryDiagnostic(
+                diagnostic.SourceRelativePath,
+                diagnostic.Message,
+                IsError: true))
+            .ToArray();
+        if (collectionDiagnostics.Length > 0)
+        {
+            return new HtmlFileDiscoveryResult(
+                canonicalRoot,
+                Array.Empty<WebsiteHtmlFileInventory>(),
+                collectionDiagnostics);
+        }
+
+        var websites = new List<WebsiteHtmlFileInventory>();
+        foreach (var website in collection.Websites)
+        {
+            var diagnostics = new List<HtmlFileDiscoveryDiagnostic>();
+            var files = new List<DiscoveredHtmlFile>();
+            if (HasOverlappingWebsiteBoundary(website, collection.Websites))
+            {
+                diagnostics.Add(new HtmlFileDiscoveryDiagnostic(
+                    website.SourceDirectory,
+                    "HTML file discovery was skipped because this website's source boundary overlaps another website.",
+                    IsError: true));
+                websites.Add(new WebsiteHtmlFileInventory(website, files, diagnostics));
+                continue;
+            }
+
+            var visitedFiles = new HashSet<string>(PathComparer);
+            foreach (var sourceDirectory in website.SourceDirectories)
+            {
+                var websiteRoot = ResolveWebsiteRoot(canonicalRoot, sourceDirectory, diagnostics);
+                if (websiteRoot is null)
+                    continue;
+
+                if (!Directory.Exists(websiteRoot))
+                {
+                    diagnostics.Add(new HtmlFileDiscoveryDiagnostic(
+                        sourceDirectory,
+                        "Website source directory no longer exists.",
+                        IsError: true));
+                    continue;
+                }
+
+                if (HasReparsePointInPath(canonicalRoot, sourceDirectory, diagnostics))
+                    continue;
+
+                DiscoverDirectoryReadOnly(
+                    canonicalRoot,
+                    websiteRoot,
+                    sourceDirectory,
+                    collection.Websites,
+                    website,
+                    visitedFiles,
+                    files,
+                    diagnostics);
+            }
+
+            websites.Add(new WebsiteHtmlFileInventory(
+                website,
+                files
+                    .OrderBy(file => file.SourceRelativePath, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(file => file.SourceRelativePath, StringComparer.Ordinal)
+                    .ToArray(),
+                diagnostics));
+        }
+
+        return new HtmlFileDiscoveryResult(
+            canonicalRoot,
+            websites,
+            websites.SelectMany(website => website.Diagnostics).ToArray());
+    }
+
     public HtmlFileDiscoveryResult Discover(
         CollectionDiscoveryResult collection,
         PathSafetyValidator pathSafety)
@@ -104,6 +211,95 @@ public sealed class HtmlFileDiscoveryService
             pathSafety.SourceRoot,
             websites,
             websites.SelectMany(website => website.Diagnostics).ToArray());
+    }
+
+    private static bool TryResolveReadOnlyRoot(string sourceRoot, out string canonicalRoot)
+    {
+        canonicalRoot = string.Empty;
+        try
+        {
+            var fullPath = Path.GetFullPath(sourceRoot);
+            if (!Directory.Exists(fullPath))
+                return false;
+
+            var rootInfo = new DirectoryInfo(fullPath);
+            if ((rootInfo.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                var target = rootInfo.ResolveLinkTarget(returnFinalTarget: true);
+                if (target is not DirectoryInfo)
+                    return false;
+                fullPath = target.FullName;
+            }
+
+            canonicalRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(fullPath));
+            return true;
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private static void DiscoverDirectoryReadOnly(
+        string collectionRoot,
+        string websiteRoot,
+        string relativeWebsiteRoot,
+        IReadOnlyList<DiscoveredWebsite> allWebsites,
+        DiscoveredWebsite website,
+        ISet<string> visitedFiles,
+        ICollection<DiscoveredHtmlFile> files,
+        ICollection<HtmlFileDiscoveryDiagnostic> diagnostics)
+    {
+        var pendingDirectories = new Stack<string>();
+        pendingDirectories.Push(websiteRoot);
+
+        while (pendingDirectories.TryPop(out var directory))
+        {
+            foreach (var filePath in EnumerateFiles(directory, collectionRoot, diagnostics))
+            {
+                if (!IsHtmlFile(filePath))
+                    continue;
+
+                var relativePath = ToRelativePath(collectionRoot, filePath);
+                if (!IsSameOrWithin(filePath, websiteRoot))
+                {
+                    diagnostics.Add(new HtmlFileDiscoveryDiagnostic(
+                        relativePath,
+                        "HTML file is outside its discovered website root and was skipped.",
+                        IsError: true));
+                    continue;
+                }
+
+                if (IsReparsePoint(filePath, diagnostics))
+                    continue;
+
+                if (!visitedFiles.Add(filePath))
+                    continue;
+
+                var failureReason = TryOpenForReading(filePath);
+                files.Add(new DiscoveredHtmlFile(
+                    relativePath,
+                    filePath,
+                    IsReadable: failureReason is null,
+                    failureReason));
+                if (failureReason is not null)
+                {
+                    diagnostics.Add(new HtmlFileDiscoveryDiagnostic(
+                        relativePath,
+                        $"HTML file is unreadable: {failureReason}",
+                        IsError: false));
+                }
+            }
+
+            foreach (var childDirectory in EnumerateDirectories(directory, collectionRoot, diagnostics))
+            {
+                if (IsReparsePoint(childDirectory, diagnostics))
+                    continue;
+                if (IsSameOrWithin(childDirectory, websiteRoot))
+                    pendingDirectories.Push(childDirectory);
+            }
+        }
     }
 
     private static void DiscoverDirectory(

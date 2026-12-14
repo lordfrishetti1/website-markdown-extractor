@@ -12,6 +12,7 @@ namespace WebsiteMarkdownExtractor.Manifests;
 [JsonSerializable(typeof(CollectionManifest))]
 [JsonSerializable(typeof(PerSiteManifestPageEntry))]
 [JsonSerializable(typeof(CollectionManifestWebsiteEntry))]
+[JsonSerializable(typeof(ManifestDiscoveryEvidence))]
 [JsonSerializable(typeof(ProcessingStatus))]
 public partial class ManifestJsonSerializerContext : JsonSerializerContext
 {

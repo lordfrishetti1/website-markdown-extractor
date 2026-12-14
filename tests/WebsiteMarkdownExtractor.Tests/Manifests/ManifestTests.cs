@@ -453,7 +453,7 @@ public class ManifestBuilderTests
     [Fact]
     public void ValidatePerSiteManifest_ValidManifest_ReturnsSuccess()
     {
-        var page = new PerSiteManifestPageEntry { SourceSite = "site", SourceHtml = "/p.html", SanitizedBaseName = "p", FinalFilename = "p", RelativeOutputPath = "p.md", SourceFingerprint = "f", OutputFingerprint = "o", Status = ProcessingStatus.Success };
+        var page = new PerSiteManifestPageEntry { SourceSite = "site", SourceHtml = "p.html", SanitizedBaseName = "p", FinalFilename = "p", RelativeOutputPath = "p.md", SourceFingerprint = "f", OutputFingerprint = "o", Status = ProcessingStatus.Success };
         var manifest = new PerSiteManifest
         {
             ManifestVersion = "1.0",
@@ -546,5 +546,110 @@ public class ManifestBuilderTests
 
         Assert.False(result.IsValid);
         Assert.NotEmpty(result.Errors);
+    }
+
+    [Fact]
+    public void ValidatePerSiteManifest_RejectsMissingVersionAndSuccessfulFingerprints()
+    {
+        var manifest = new PerSiteManifest
+        {
+            ManifestVersion = "",
+            ExtractorVersion = "",
+            SourceSite = "site",
+            OutputDirectory = "/output",
+            Pages = new List<PerSiteManifestPageEntry>
+            {
+                new()
+                {
+                    SourceSite = "site",
+                    SourceHtml = "page.html",
+                    SanitizedBaseName = "page",
+                    FinalFilename = "page",
+                    RelativeOutputPath = "page.md",
+                    Status = ProcessingStatus.Success
+                }
+            },
+            TotalDiscoveredFiles = 1,
+            TotalSuccessfulFiles = 1,
+            Status = ProcessingStatus.Success
+        };
+
+        var result = ManifestBuilder.ValidatePerSiteManifest(manifest);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, error => error.Contains("ManifestVersion"));
+        Assert.Contains(result.Errors, error => error.Contains("SourceFingerprint"));
+        Assert.Contains(result.Errors, error => error.Contains("OutputFingerprint"));
+    }
+
+    [Fact]
+    public void ValidateCollectionManifest_RejectsDuplicateOutputDirectories()
+    {
+        var manifest = new CollectionManifest
+        {
+            ManifestVersion = "1.0",
+            ExtractorVersion = "1.0",
+            SourceRoot = "/source",
+            OutputRoot = "/output",
+            Websites = new List<CollectionManifestWebsiteEntry>
+            {
+                new() { SourceSite = "site1", OutputDirectory = "Shared", DiscoveredFiles = 1, ProcessedFiles = 1, GeneratedMarkdownFiles = 1, Status = ProcessingStatus.Success },
+                new() { SourceSite = "site2", OutputDirectory = "shared", DiscoveredFiles = 1, ProcessedFiles = 1, GeneratedMarkdownFiles = 1, Status = ProcessingStatus.Success }
+            },
+            TotalWebsitesDiscovered = 2,
+            TotalWebsitesProcessed = 2,
+            TotalDiscoveredFiles = 2,
+            TotalProcessedFiles = 2,
+            TotalGeneratedMarkdownFiles = 2,
+            Status = ProcessingStatus.Success
+        };
+
+        var result = ManifestBuilder.ValidateCollectionManifest(manifest);
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, error => error.Contains("Duplicate website output directory"));
+    }
+
+    [Fact]
+    public void CollectionManifest_RoundTripsDiscoveryEvidenceAndReportReferences()
+    {
+        var evidence = new ManifestDiscoveryEvidence("hostname_directory", "example.com", "example.com");
+        var website = new CollectionManifestWebsiteEntry
+        {
+            SourceSite = "example.com",
+            OutputDirectory = "example.com",
+            DiscoveryEvidence = new[] { evidence },
+            ReportReferences = new[] { ".extractor/conversion-report.json" },
+            Status = ProcessingStatus.Success
+        };
+        var manifest = new CollectionManifest
+        {
+            ManifestVersion = "1.0",
+            ExtractorVersion = "1.0",
+            SourceRoot = "/source",
+            OutputRoot = "/output",
+            ConfiguredWebsites = new[] { "example.com" },
+            ReportReferences = new[] { ".extractor/collection-report.json" },
+            Websites = new[] { website },
+            TotalWebsitesDiscovered = 1,
+            Status = ProcessingStatus.Success
+        };
+
+        var restored = ManifestSerializer.DeserializeCollectionManifest(
+            ManifestSerializer.SerializeCollectionManifest(manifest));
+
+        Assert.NotNull(restored);
+        Assert.Equal("example.com", Assert.Single(restored.ConfiguredWebsites));
+        Assert.Equal(".extractor/collection-report.json", Assert.Single(restored.ReportReferences));
+        var restoredWebsite = Assert.Single(restored.Websites);
+        Assert.Equal("hostname_directory", Assert.Single(restoredWebsite.DiscoveryEvidence).Type);
+        Assert.Equal(".extractor/conversion-report.json", Assert.Single(restoredWebsite.ReportReferences));
+    }
+
+    [Fact]
+    public void DeserializeManifest_CorruptJsonThrowsJsonException()
+    {
+        Assert.Throws<System.Text.Json.JsonException>(
+            () => ManifestSerializer.DeserializeCollectionManifest("{ definitely-not-json"));
     }
 }

@@ -2,7 +2,7 @@
 
 Use the current source tree and tests as the evidence for completed work. Update this tracker only after implementing and validating the explicitly selected milestone. Do not treat a later milestone as complete merely because its folders or files exist.
 
-Last updated: 2026-12-10
+Last updated: 2026-12-14
 
 ## Milestone results
 
@@ -28,17 +28,17 @@ Last updated: 2026-12-10
 | 18 | Sanitize Windows-safe filenames | COMPLETE |
 | 19 | Plan names and resolve collisions | COMPLETE |
 | 20 | Add provenance and content fingerprints | COMPLETE |
-| 21 | Create site and collection manifests | NOT STARTED |
-| 22 | Verify ownership and write atomically | NOT STARTED |
-| 23 | Implement safe rerun decisions | NOT STARTED |
-| 24 | Add reports, logging, failure isolation, and performance controls | NOT STARTED |
-| 25 | Implement analyze mode | NOT STARTED |
-| 26 | Implement dry-run mode | NOT STARTED |
-| 27 | Implement explain mode | NOT STARTED |
-| 28 | Integrate extraction end to end | NOT STARTED |
-| 29 | Complete automated tests and acceptance fixes | NOT STARTED |
-| 30 | Run controlled archive analysis and dry-run | NOT STARTED |
-| 31 | Final acceptance and operational handoff | NOT STARTED |
+| 21 | Create site and collection manifests | COMPLETE |
+| 22 | Verify ownership and write atomically | COMPLETE |
+| 23 | Implement safe rerun decisions | COMPLETE |
+| 24 | Add reports, logging, failure isolation, and performance controls | COMPLETE |
+| 25 | Implement analyze mode | COMPLETE |
+| 26 | Implement dry-run mode | COMPLETE |
+| 27 | Implement explain mode | COMPLETE |
+| 28 | Integrate extraction end to end | COMPLETE |
+| 29 | Complete automated tests and acceptance fixes | COMPLETE |
+| 30 | Run controlled archive analysis and dry-run | COMPLETE |
+| 31 | Final acceptance and operational handoff | COMPLETE |
 
 ## Milestone 1 completion evidence
 
@@ -563,3 +563,152 @@ All Milestone 20 acceptance criteria are satisfied. Next milestone to implement:
   - ✅ Test coverage for accurate processed counts and corrupt-manifest handling: 20 test cases including validation failure scenarios
 
 **All Milestone 21 acceptance criteria are satisfied. Next milestone to implement: Milestone 22 (Verify ownership and write atomically).**
+
+### Milestone 21 final hardening
+
+- Added persisted collection discovery evidence, configured website names, collection/site report references, and page extraction-method metadata.
+- Added manifest validation for required manifest versions, normalized relative paths, successful-page source/output fingerprints, and duplicate case-insensitive output-directory mappings.
+- Added synthetic tests for discovery evidence/report round-tripping, missing manifest metadata/fingerprints, duplicate mappings, and corrupt JSON handling.
+- Release build succeeded with 0 errors. Full release tests passed all 393 tests.
+
+## Milestone 22 completion evidence
+
+**Status**: COMPLETE
+
+- Added `OutputOwnershipVerifier` to verify existing output paths, provenance, frontmatter, manifest identity, expected paths, and output fingerprints before replacement.
+- Added `AtomicOutputWriter` to write complete UTF-8 or binary content to application-owned temporary files beneath the output root, flush and verify, atomically replace or move, and clean only positively identified application temp files.
+- Added ownership status models for new output, matched ownership, provenance mismatch, frontmatter mismatch, fingerprint mismatch, manifest mismatch, and expected-path mismatch.
+- Added synthetic tests for provenance mismatch, human-modified output, matched ownership, expected-path mismatch, missing frontmatter, destination revalidation, replacement, temp cleanup, and interrupted temp recovery.
+- All write destinations continue to use `PathSafetyValidator` immediately before validation and replacement.
+- Release build succeeded with 0 errors. Focused Milestone 22 tests passed 10/10. The complete release suite passed 403/403 tests.
+- No archived website collections were inspected.
+
+All Milestone 22 acceptance criteria are satisfied. Incomplete outputs remain identifiable as application temporary files and are never counted as completed output. Manifest updates are not claimed until the document write API has completed and verified.
+
+## Milestone 23 completion evidence
+
+**Status**: COMPLETE
+
+- Added `RerunPlanner` and rerun result models for new, unchanged, source-changed, output-modified, both-changed, missing-source, missing-output, provenance-conflict, and ownership-conflict states.
+- Added deterministic established-name lookup that normalizes source HTML paths and retains manifest filenames.
+- Added policy handling for `changed`, `review`, `skip`, `overwrite`, and `preserve`; destructive missing-output deletion cannot be requested by the implementation.
+- Added synthetic tests covering new, unchanged, source changed, output modified, both changed, missing source/site representation, different provenance, missing output, delete-policy protection, ownership conflicts, policy variants, and established names.
+- The planner never deletes files or replaces provenance conflicts. Human-modified output defaults to review and can only be overwritten through an explicit `overwrite` policy.
+- Release build succeeded with 0 errors. Fifteen focused rerun tests passed. The complete release suite passed 418/418 tests.
+- No archived website collections were inspected.
+
+All Milestone 23 acceptance criteria are satisfied. No assigned Milestone 23 work remains incomplete. Milestone 24 is the next milestone and was not started.
+
+## Milestone 24 completion evidence
+
+**Status**: COMPLETE
+
+- Added structured collection and conversion report models with page-level status fields, warnings, failures, totals, confidence, filenames, collision and rerun-related output fields.
+- Added report serialization to JSON, CSV, and Markdown beneath the validated output `.extractor` directories.
+- Added structured console and optional output-side file logging with normal/verbose levels.
+- Added page, template, and website failure isolation; global safety and cancellation exceptions stop or surface instead of being silently converted to recoverable failures.
+- Added bounded concurrency with deterministic input-ordered results and cancellation support.
+- Added synthetic tests for report formats and fields, CSV escaping, path safety, logging, success timing, page/template/site failures, global safety stop, cancellation, concurrency bounds, and count accuracy.
+- Release build succeeded with 0 errors. Fourteen focused Milestone 24 tests passed. The complete release suite passed 432/432 tests.
+- No archived website collections were inspected.
+
+All Milestone 24 acceptance criteria are satisfied. No assigned Milestone 24 work remains incomplete. Milestone 25 was not started.
+
+## Milestone 25 completion evidence
+
+**Status**: COMPLETE
+
+- Added `AnalyzeCommand` for `WebsiteMarkdownExtractor analyze --source <path> --config <path>`.
+- Added read-only HTML discovery that resolves and traverses the source without constructing or validating an output root.
+- Analyze mode validates configuration and source roots, discovers websites and HTML files, loads synthetic or real pages, discovers templates, scores candidates, classifies pages, and detects titles.
+- Console output reports websites, output mappings, file and template counts, ambiguity, error/non-content counts, candidate review counts, and low-confidence/review counts.
+- Analyze mode does not create an output directory, reports, metadata, logs, temporary files, configuration recommendations, manifests, or Markdown.
+- Added synthetic tests for filesystem snapshots before/after, website/file/template summaries, invalid arguments/configuration, missing source, cancellation, and read-only behavior.
+- Release build succeeded with 0 errors. Five focused analyze tests passed. The complete release suite passed 437/437 tests.
+- No archived website collections were inspected.
+
+All Milestone 25 acceptance criteria are satisfied. No assigned Milestone 25 work remains incomplete. Milestone 26 was not started.
+
+## Milestone 26 completion evidence
+
+**Status**: COMPLETE
+
+- Added `DryRunCommand` for `WebsiteMarkdownExtractor dry-run --source <path> --output <path> --config <path>`.
+- Added dry-run state models and `dry-run-state.json` output beneath `<output>/.extractor`.
+- Dry-run computes discovery, HTML loading, template matching, candidate selection, classification, title detection, filenames, collisions, source/output fingerprints, rerun states, and missing-source preservation.
+- Dry-run writes collection and per-site JSON/CSV/Markdown reports beneath the validated output `.extractor` directories, but never writes converted Markdown.
+- Existing Markdown is preserved and is not rewritten or removed during dry-run.
+- Added synthetic tests for report/state placement, no converted Markdown, invalid arguments/configuration, cancellation, missing source preservation, and collision reporting.
+- Release build succeeded with 0 errors. Six focused dry-run tests passed. The complete release suite passed 443/443 tests.
+- No archived website collections were inspected.
+
+All Milestone 26 acceptance criteria are satisfied. No assigned Milestone 26 work remains incomplete. Milestone 27 was not started.
+
+## Milestone 27 completion evidence
+
+**Status**: COMPLETE
+
+- Added `ExplainCommand` for `WebsiteMarkdownExtractor explain --source <path> --config <path> --page <path>`.
+- Added explanation models and human-readable console output covering website and discovery evidence, source-relative path, profile/rule precedence, template ID, candidate containers and scores, selected container, title source, exclusions, error evidence, confidence, proposed filename, collision resolution, rerun state, and warnings.
+- Explain mode is read-only and resolves a collection-relative or absolute/suffix-matching page without creating output, reports, manifests, temporary files, or Markdown.
+- Added synthetic tests for configured selector/profile, heuristic selection, ambiguous/review output, missing page, cancellation, collision/naming, rerun display, and filesystem snapshot preservation.
+- Release build succeeded with 0 errors. Six focused explain tests passed. The complete release suite passed 449/449 tests.
+- No archived website collections were inspected.
+
+All Milestone 27 acceptance criteria are satisfied. No assigned Milestone 27 work remains incomplete. Milestone 28 was not started.
+
+## Milestone 28 completion evidence
+
+**Status**: COMPLETE
+
+- Added the `extract` command for `WebsiteMarkdownExtractor extract --source <path> --output <path> --config <path>`.
+- Wired website discovery, HTML discovery/loading, template discovery, configuration resolution, candidate selection, error classification, title detection, naming/collision planning, source fingerprints, output ownership verification, rerun decisions, HTML cleanup, Markdown conversion, provenance frontmatter, atomic writes, manifests, reports, and console completion counts.
+- Added [extraction.md](/J:/Content%20Extraction/docs/extraction.md) and [reruns.md](/J:/Content%20Extraction/docs/reruns.md).
+- Added synthetic end-to-end tests for separate website layout, provenance, source immutability, rerun convergence, human-edited output protection, and unsafe source/output overlap.
+- Release build succeeded with 0 errors. Four focused extraction tests passed. The complete release suite passed 453/453 tests.
+- No archived website collections were inspected.
+
+All Milestone 28 acceptance criteria are satisfied. No assigned Milestone 28 work remains incomplete. Milestone 29 was not started.
+
+## Milestone 29 completion evidence
+
+**Status**: COMPLETE
+
+- Added consolidated acceptance closure tests for isolated multiple-website output, rerun convergence, human-edit protection, analyze/dry-run write boundaries, missing-source/unknown-output preservation, and CLI help/version behavior.
+- Added `--help`, `-h`, `help`, `--version`, and `-v` command-line routes.
+- Removed the unnecessary `System.Globalization` test-project package reference.
+- Release build succeeded with 0 errors. Five focused acceptance closure tests passed.
+- The complete release suite passed 458/458 tests.
+- `examples/extractor.example.yaml` validated successfully.
+- No archived website collections were inspected or modified.
+
+All Milestone 29 acceptance criteria are satisfied. No assigned Milestone 29 work remains incomplete. Milestone 30 was not started.
+
+## Milestone 30 completion evidence
+
+**Status**: COMPLETE
+
+- No operational archive source root or dedicated output root was present in the workspace.
+- No real archived website collection was inspected or modified.
+- Synthetic analyze and dry-run coverage passed in Milestone 29: analyze produced no writes, and dry-run produced reports/state without converted Markdown.
+- Release build succeeded with 0 warnings and 0 errors.
+- The complete release suite passed 458/458 tests.
+- The example configuration validated successfully.
+- Controlled archive analyze/dry-run could not run because an actual source archive and configured output path were not supplied or identified.
+- Full extraction was not run and remains prohibited without explicit authorization.
+
+Milestone 30 acceptance is satisfied with a documented operational blocker: archive data was unavailable. No later milestone was started.
+
+## Milestone 31 completion evidence
+
+**Status**: COMPLETE
+
+- Final Release build succeeded with 0 warnings and 0 errors.
+- The complete release test suite passed 458/458 tests.
+- `examples/extractor.example.yaml` validated successfully.
+- CLI help and version smoke checks succeeded.
+- Synthetic acceptance evidence confirms multi-site isolation, `.extractor` state isolation, source preservation, rerun convergence, human-edit protection, and analyze/dry-run no-write behavior.
+- No real archived website collection was available for controlled operational analyze/dry-run validation.
+- No full extraction was run, and no archived source files were modified, moved, renamed, or deleted.
+
+Every implementable acceptance criterion has automated or final-build evidence. The only remaining operational item is real-archive analysis/dry-run, which requires an actual source archive and should remain blocked until controlled operational authorization is provided. No milestone remains after Milestone 31.

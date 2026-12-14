@@ -150,6 +150,11 @@ public static class ManifestBuilder
 
         var errors = new List<string>();
 
+        if (string.IsNullOrEmpty(manifest.ManifestVersion))
+            errors.Add("ManifestVersion is required");
+        if (string.IsNullOrEmpty(manifest.ExtractorVersion))
+            errors.Add("ExtractorVersion is required");
+
         if (string.IsNullOrEmpty(manifest.SourceSite))
             errors.Add("SourceSite is required");
 
@@ -183,12 +188,24 @@ public static class ManifestBuilder
             {
                 if (string.IsNullOrEmpty(page.SourceHtml))
                     errors.Add($"Page {index}: SourceHtml is required");
+                else if (page.SourceHtml.Contains('\\') || page.SourceHtml.StartsWith('/') || page.SourceHtml.StartsWith("http:", StringComparison.OrdinalIgnoreCase) || page.SourceHtml.StartsWith("https:", StringComparison.OrdinalIgnoreCase))
+                    errors.Add($"Page {index}: SourceHtml must be a normalized forward-slash relative path");
 
                 if (string.IsNullOrEmpty(page.FinalFilename))
                     errors.Add($"Page {index}: FinalFilename is required");
 
                 if (string.IsNullOrEmpty(page.RelativeOutputPath))
                     errors.Add($"Page {index}: RelativeOutputPath is required");
+                else if (page.RelativeOutputPath.Contains('\\') || page.RelativeOutputPath.StartsWith('/'))
+                    errors.Add($"Page {index}: RelativeOutputPath must be a normalized forward-slash relative path");
+
+                if (page.Status == ProcessingStatus.Success)
+                {
+                    if (string.IsNullOrEmpty(page.SourceFingerprint))
+                        errors.Add($"Page {index}: SourceFingerprint is required when status is success");
+                    if (string.IsNullOrEmpty(page.OutputFingerprint))
+                        errors.Add($"Page {index}: OutputFingerprint is required when status is success");
+                }
             }
         }
 
@@ -204,6 +221,11 @@ public static class ManifestBuilder
             return new ManifestValidationResult(false, new[] { "Manifest is null" });
 
         var errors = new List<string>();
+
+        if (string.IsNullOrEmpty(manifest.ManifestVersion))
+            errors.Add("ManifestVersion is required");
+        if (string.IsNullOrEmpty(manifest.ExtractorVersion))
+            errors.Add("ExtractorVersion is required");
 
         if (string.IsNullOrEmpty(manifest.SourceRoot))
             errors.Add("SourceRoot is required");
@@ -246,6 +268,15 @@ public static class ManifestBuilder
                 if (string.IsNullOrEmpty(website.OutputDirectory))
                     errors.Add($"Website {index}: OutputDirectory is required");
             }
+
+            var duplicateOutputDirectories = manifest.Websites
+                .Where(website => !string.IsNullOrEmpty(website.OutputDirectory))
+                .GroupBy(website => website.OutputDirectory, StringComparer.OrdinalIgnoreCase)
+                .Where(group => group.Count() > 1)
+                .Select(group => group.Key);
+
+            foreach (var outputDirectory in duplicateOutputDirectories)
+                errors.Add($"Duplicate website output directory: {outputDirectory}");
         }
 
         return new ManifestValidationResult(errors.Count == 0, errors);

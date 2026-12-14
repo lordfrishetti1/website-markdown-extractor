@@ -1,0 +1,201 @@
+using System.Text;
+using System.Text.Json;
+using WebsiteMarkdownExtractor.Safety;
+
+namespace WebsiteMarkdownExtractor.Reporting;
+
+public sealed record ReportWriteResult(
+    IReadOnlyList<string> WrittenPaths,
+    IReadOnlyDictionary<string, string> Paths);
+
+public sealed class ReportWriter
+{
+    private readonly AtomicOutputWriter _atomicWriter;
+    private readonly PathSafetyValidator _pathSafety;
+
+    public ReportWriter(PathSafetyValidator pathSafety)
+    {
+        _pathSafety = pathSafety ?? throw new ArgumentNullException(nameof(pathSafety));
+        _atomicWriter = new AtomicOutputWriter(pathSafety);
+    }
+
+    public ReportWriteResult WriteCollectionReport(string outputRoot, CollectionReport report)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputRoot);
+        ArgumentNullException.ThrowIfNull(report);
+
+        var metadataDirectory = Path.Combine(outputRoot, ".extractor");
+        return WriteReportSet(
+            metadataDirectory,
+            "collection-report",
+            SerializeJson(report),
+            SerializeCsv(report.Pages),
+            SerializeCollectionMarkdown(report),
+            report.Pages.Count);
+    }
+
+    public ReportWriteResult WriteConversionReport(
+        string websiteOutputDirectory,
+        ConversionReport report)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(websiteOutputDirectory);
+        ArgumentNullException.ThrowIfNull(report);
+
+        var metadataDirectory = Path.Combine(websiteOutputDirectory, ".extractor");
+        return WriteReportSet(
+            metadataDirectory,
+            "conversion-report",
+            SerializeJson(report),
+            SerializeCsv(report.Pages),
+            SerializeConversionMarkdown(report),
+            report.Pages.Count);
+    }
+
+    private ReportWriteResult WriteReportSet(
+        string metadataDirectory,
+        string baseName,
+        string json,
+        string csv,
+        string markdown,
+        int pageCount)
+    {
+        var formats = new[]
+        {
+            ("json", json),
+            ("csv", csv),
+            ("md", markdown)
+        };
+
+        var written = new List<string>();
+        var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (extension, content) in formats)
+        {
+            var destination = Path.Combine(metadataDirectory, $"{baseName}.{extension}");
+            var write = _atomicWriter.WriteUtf8Text(destination, content);
+            written.Add(write.DestinationPath);
+            paths[extension] = write.DestinationPath;
+        }
+
+        return new ReportWriteResult(written.AsReadOnly(), paths);
+    }
+
+    private static string SerializeJson<T>(T report) =>
+        JsonSerializer.Serialize(report, new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+        });
+
+    private static string SerializeCsv(IReadOnlyList<PageReportEntry> pages)
+    {
+        var headers = new[]
+        {
+            "source_site","relative_source_path","status","detected_title","title_source",
+            "template_id","matched_rule_profile","content_selector_or_method",
+            "meaningful_character_count","meaningful_word_count","link_density","confidence",
+            "preferred_filename","final_filename","collision_status","error_page_status",
+            "source_fingerprint_status","output_modification_status","warnings","failure_details"
+        };
+
+        var sb = new StringBuilder();
+        sb.AppendLine(string.Join(",", headers));
+        foreach (var page in pages)
+        {
+            var values = new[]
+            {
+                page.SourceSite,page.RelativeSourcePath,page.Status,page.DetectedTitle,page.TitleSource,
+                page.TemplateId,page.MatchedRuleProfile,page.ContentSelectorOrMethod,
+                page.MeaningfulCharacterCount.ToString(),page.MeaningfulWordCount.ToString(),
+                page.LinkDensity?.ToString("0.####") ?? "",page.Confidence?.ToString("0.####") ?? "",
+                page.PreferredFilename,page.FinalFilename,page.CollisionStatus,page.ErrorPageStatus,
+                page.SourceFingerprintStatus,page.OutputModificationStatus,
+                string.Join(" | ", page.Warnings),page.FailureDetails
+            };
+            sb.AppendLine(string.Join(",", values.Select(EscapeCsv)));
+        }
+
+        return sb.ToString();
+    }
+
+    private static string EscapeCsv(string? value)
+    {
+        if (value is null)
+            return "";
+        var escaped = value.Replace("\"", "\"\"");
+        return escaped.IndexOfAny(new[] { ',', '"', '\r', '\n' }) >= 0
+            ? $"\"{escaped}\""
+            : escaped;
+    }
+
+    private static string SerializeConversionMarkdown(ConversionReport report)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("# Conversion Report");
+        sb.AppendLine();
+        sb.AppendLine($"- Report version: {report.ReportVersion}");
+        sb.AppendLine($"- Processing mode: {report.ProcessingMode}");
+        sb.AppendLine($"- Source site: {report.SourceSite}");
+        sb.AppendLine();
+        AppendTotals(sb, report.Totals);
+        sb.AppendLine();
+        sb.AppendLine("## Pages");
+        sb.AppendLine();
+        sb.AppendLine("| Status | Source | Title | Final filename | Confidence | Warnings |");
+        sb.AppendLine("|---|---|---|---|---:|---|");
+        foreach (var page in report.Pages)
+        {
+            sb.Append("| ")
+              .Append(EscapeMarkdown(page.Status)).Append(" | ")
+              .Append(EscapeMarkdown(page.RelativeSourcePath)).Append(" | ")
+              .Append(EscapeMarkdown(page.DetectedTitle)).Append(" | ")
+              .Append(EscapeMarkdown(page.FinalFilename)).Append(" | ")
+              .Append(page.Confidence?.ToString("0.####") ?? "").Append(" | ")
+              .Append(EscapeMarkdown(string.Join("; ", page.Warnings))).AppendLine(" |");
+        }
+        return sb.ToString();
+    }
+
+    private static string SerializeCollectionMarkdown(CollectionReport report)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("# Collection Report");
+        sb.AppendLine();
+        sb.AppendLine($"- Report version: {report.ReportVersion}");
+        sb.AppendLine($"- Processing mode: {report.ProcessingMode}");
+        sb.AppendLine();
+        AppendTotals(sb, report.Totals);
+        sb.AppendLine();
+        sb.AppendLine("## Websites");
+        sb.AppendLine();
+        foreach (var website in report.Websites)
+            sb.AppendLine($"- {EscapeMarkdown(website)}");
+        sb.AppendLine();
+        sb.AppendLine("## Pages");
+        sb.AppendLine();
+        sb.AppendLine("| Status | Source site | Source | Title | Failure details |");
+        sb.AppendLine("|---|---|---|---|---|");
+        foreach (var page in report.Pages)
+        {
+            sb.Append("| ")
+              .Append(EscapeMarkdown(page.Status)).Append(" | ")
+              .Append(EscapeMarkdown(page.SourceSite)).Append(" | ")
+              .Append(EscapeMarkdown(page.RelativeSourcePath)).Append(" | ")
+              .Append(EscapeMarkdown(page.DetectedTitle)).Append(" | ")
+              .Append(EscapeMarkdown(page.FailureDetails)).AppendLine(" |");
+        }
+        return sb.ToString();
+    }
+
+    private static void AppendTotals(StringBuilder sb, IReadOnlyDictionary<string, int> totals)
+    {
+        sb.AppendLine("## Totals");
+        sb.AppendLine();
+        foreach (var total in totals.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            sb.AppendLine($"- {total.Key}: {total.Value}");
+    }
+
+    private static string EscapeMarkdown(string? value) =>
+        (value ?? "").Replace("|", "\\|").Replace("\r", " ").Replace("\n", " ");
+
+}
