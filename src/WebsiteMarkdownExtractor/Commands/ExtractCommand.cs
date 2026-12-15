@@ -54,6 +54,7 @@ public sealed class ExtractCommand
             }
 
             var pathSafety = new PathSafetyValidator(sourceRoot, outputArgument);
+            new AtomicOutputWriter(pathSafety).CleanUpOwnedTemporaryFiles();
             var collection = new WebsiteDiscoveryService().Discover(pathSafety.SourceRoot, configuration);
             if (!collection.IsValid)
             {
@@ -96,6 +97,8 @@ public sealed class ExtractCommand
             var failedPages = 0;
             var skippedPages = 0;
             var reviewPages = 0;
+            var duplicateCandidates = new List<DuplicateDocumentCandidate>();
+            var processedPageCount = 0;
 
             foreach (var inventory in fileDiscovery.ProcessableWebsites
                          .OrderBy(item => item.Website.Name, StringComparer.OrdinalIgnoreCase)
@@ -105,6 +108,17 @@ public sealed class ExtractCommand
                 var loadedPages = await LoadPagesAsync(inventory, configuration, cancellationToken);
                 var templates = new TemplateDiscoveryService().Discover(inventory, loadedPages);
                 var existingManifest = ReadPerSiteManifest(pathSafety, inventory.Website);
+                if (existingManifest is not null)
+                {
+                    var migration = new ManifestMigrationService().Assess(
+                        existingManifest,
+                        outputExists: inventory.HtmlFiles.Count == 0 ? false : true,
+                        outputModified: false,
+                        sourceChanged: false);
+                    existingManifest.MigrationStatus = migration.Status.ToString();
+                    existingManifest.MigrationRequiresReview = migration.RequiresReview;
+                    existingManifest.MigrationDiagnostics = migration.Diagnostics;
+                }
                 var existingPages = existingManifest?.Pages
                     .ToDictionary(page => page.SourceHtml, StringComparer.OrdinalIgnoreCase)
                     ?? new Dictionary<string, PerSiteManifestPageEntry>(StringComparer.OrdinalIgnoreCase);
@@ -154,6 +168,17 @@ public sealed class ExtractCommand
                         classification,
                         candidates,
                         pageConfig);
+                    var boilerplate = new BoilerplateDetectionService().Detect(
+                        templates,
+                        loadedPages,
+                        page,
+                        classification,
+                        candidates,
+                        pageConfig);
+                    var metadata = new MetadataExtractionService().Extract(
+                        page.Document!,
+                        pageConfig);
+                    var language = new LanguageDetectionService().Detect(page.Document!);
 
                     var titleText = title.Title ?? "document";
                     var sanitized = new FilenameSanitizer().SanitizeFilename(titleText);
@@ -170,7 +195,10 @@ public sealed class ExtractCommand
                         candidates,
                         classification,
                         title,
-                        template);
+                        template,
+                        boilerplate,
+                        metadata,
+                        language);
                 }
 
                 var detector = new CollisionDetector();
@@ -190,6 +218,7 @@ public sealed class ExtractCommand
                              .ThenBy(page => page.SourceRelativePath, StringComparer.Ordinal))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    processedPageCount++;
                     var namingEntry = namingPlan.GetEntry(page.SourceRelativePath);
                     existingPages.TryGetValue(page.SourceRelativePath, out var existingEntry);
 
@@ -274,7 +303,9 @@ public sealed class ExtractCommand
 
                     var disposition = new PageDispositionDecisionService().Decide(
                         planned.Candidates,
-                        planned.Classification);
+                        planned.Classification,
+                        planned.Language,
+                        configuration.Defaults.LanguageFilter);
 
                     if (disposition.Kind == PageDispositionDecisionKind.Rejected)
                     {
@@ -293,6 +324,12 @@ public sealed class ExtractCommand
                         skipped.MeaningfulWordCount = 0;
                         skipped.ErrorPageStatus =
                             $"{planned.Classification.Kind}/{planned.Classification.Confidence}";
+                        skipped.Author = planned.Metadata.Author;
+                        skipped.PublicationDate = planned.Metadata.PublicationDate;
+                        skipped.ModificationDate = planned.Metadata.ModificationDate;
+                        skipped.DetectedLanguage = planned.Language.PrimaryLanguage.ToString();
+                        skipped.MetadataConfidence = MetadataConfidenceToDouble(planned.Metadata.Confidence);
+                        skipped.LanguageConfidence = planned.Language.Confidence;
                         siteEntries.Add(skipped);
                         reportEntries.Add(ReportEntry(skipped));
                         continue;
@@ -311,6 +348,12 @@ public sealed class ExtractCommand
                             sourceFingerprint,
                             existingEntry?.OutputFingerprint,
                             disposition.Reason);
+                        skipped.Author = planned.Metadata.Author;
+                        skipped.PublicationDate = planned.Metadata.PublicationDate;
+                        skipped.ModificationDate = planned.Metadata.ModificationDate;
+                        skipped.DetectedLanguage = planned.Language.PrimaryLanguage.ToString();
+                        skipped.MetadataConfidence = MetadataConfidenceToDouble(planned.Metadata.Confidence);
+                        skipped.LanguageConfidence = planned.Language.Confidence;
                         siteEntries.Add(skipped);
                         reportEntries.Add(ReportEntry(skipped));
                         continue;
@@ -335,6 +378,12 @@ public sealed class ExtractCommand
                         review.ExtractionMethod = GetExtractionMethod(planned.Candidates);
                         review.ErrorPageStatus =
                             $"{planned.Classification.Kind}/{planned.Classification.Confidence}";
+                        review.Author = planned.Metadata.Author;
+                        review.PublicationDate = planned.Metadata.PublicationDate;
+                        review.ModificationDate = planned.Metadata.ModificationDate;
+                        review.DetectedLanguage = planned.Language.PrimaryLanguage.ToString();
+                        review.MetadataConfidence = MetadataConfidenceToDouble(planned.Metadata.Confidence);
+                        review.LanguageConfidence = planned.Language.Confidence;
                         siteEntries.Add(review);
                         reportEntries.Add(ReportEntry(review));
                         continue;
@@ -376,13 +425,32 @@ public sealed class ExtractCommand
 
                     try
                     {
-                        var markdown = ConvertToMarkdown(page, planned);
+                        var converted = ConvertToMarkdown(
+                            page,
+                            planned,
+                            pathSafety.SourceRoot,
+                            configuration.Defaults.PreserveImages,
+                            configuration.Defaults.MissingImageAction);
+                        var markdown = converted.Markdown;
                         var bodyFingerprint = FingerprintHelper.ComputeFullFingerprint(markdown);
                         var provenance = new ProvenanceSource
                         {
                             SourceSite = inventory.Website.Name,
                             SourceHtml = page.SourceRelativePath,
                             Title = planned.Title.Title ?? namingEntry.Title,
+                            Author = planned.Metadata.Author,
+                            Date = planned.Metadata.PublicationDate,
+                            PublicationDate = planned.Metadata.PublicationDate,
+                            ModificationDate = planned.Metadata.ModificationDate,
+                            Language = planned.Language.PrimaryLanguage == DetectedPrimaryLanguage.Unknown
+                                ? null
+                                : planned.Language.PrimaryLanguage.ToString(),
+                            AuthorConfidence = planned.Metadata.Author is null
+                                ? null
+                                : MetadataConfidenceToDouble(planned.Metadata.Confidence),
+                            DateConfidence = planned.Metadata.PublicationDate is null
+                                ? null
+                                : MetadataConfidenceToDouble(planned.Metadata.Confidence),
                             ContentSelector = planned.Candidates.SelectedCandidates
                                 .Select(candidate => candidate.MatchedSelector)
                                 .FirstOrDefault(selector => !string.IsNullOrWhiteSpace(selector)),
@@ -392,6 +460,37 @@ public sealed class ExtractCommand
                         var content = FrontmatterWriter.GenerateFrontmatter(
                             provenance,
                             bodyFingerprint) + markdown;
+                        var quality = new OutputQualityValidator().Validate(
+                            content,
+                            configuration.Defaults.OutputQualityMode);
+                        if (!quality.IsValid)
+                        {
+                            failedPages++;
+                            var qualityErrors = quality.Diagnostics
+                                .Where(diagnostic => diagnostic.IsError)
+                                .Select(diagnostic =>
+                                    $"OUTPUT-QUALITY:{diagnostic.Category}/{diagnostic.Signal}: {diagnostic.Description}")
+                                .ToArray();
+                            var failed = StatusEntry(
+                                inventory.Website.Name,
+                                page.SourceRelativePath,
+                                "failed-output-validation",
+                                provenance.Title,
+                                finalName,
+                                relativeOutputPath,
+                                sourceFingerprint,
+                                null,
+                                string.Join(" ", qualityErrors));
+                            failed.OutputQualityValid = false;
+                            failed.OutputQualityRequiresReview = quality.RequiresReview;
+                            failed.OutputQualityDiagnostics = quality.Diagnostics
+                                .Select(diagnostic =>
+                                    $"{(diagnostic.IsError ? "error" : "review")}:{diagnostic.Category}/{diagnostic.Signal}: {diagnostic.Description}")
+                                .ToArray();
+                            siteEntries.Add(failed);
+                            reportEntries.Add(ReportEntry(failed));
+                            continue;
+                        }
                         var write = new AtomicOutputWriter(pathSafety)
                             .WriteUtf8Text(destination, content);
 
@@ -426,6 +525,49 @@ public sealed class ExtractCommand
                             GetExtractionMethod(planned.Candidates);
                         success.ErrorPageStatus =
                             $"{planned.Classification.Kind}/{planned.Classification.Confidence}";
+                        success.BoilerplateDecisions = planned.Boilerplate?.Decisions
+                            .Select(decision =>
+                                $"{decision.Disposition}:{decision.Confidence}:{decision.ElementPath}:{string.Join("|", decision.Evidence.Select(item => item.Signal))}")
+                            .ToArray() ?? Array.Empty<string>();
+                        success.Author = planned.Metadata.Author;
+                        success.PublicationDate = planned.Metadata.PublicationDate;
+                        success.ModificationDate = planned.Metadata.ModificationDate;
+                        success.DetectedLanguage = planned.Language.PrimaryLanguage.ToString();
+                        success.MetadataConfidence = MetadataConfidenceToDouble(planned.Metadata.Confidence);
+                        success.LanguageConfidence = planned.Language.Confidence;
+                        success.AssetReferences = converted.AssetReferences
+                            .Select(asset => $"{asset.Status}:{asset.OriginalReference}:{asset.ResolvedReference ?? "(none)"}")
+                            .ToArray();
+                        success.MissingImages = converted.AssetReferences
+                            .Where(asset => asset.Status is AssetReferenceStatus.LocalMissing or
+                                             AssetReferenceStatus.Malformed)
+                            .Select(asset => asset.OriginalReference)
+                            .ToArray();
+                        success.SanitizationDecisions = converted.Sanitization.Decisions
+                            .Select(decision => $"{decision.Category}:{decision.Signal}:{decision.Description}")
+                            .ToArray();
+                        success.TableConversions = converted.TableConversions
+                            .Select(table =>
+                                $"{table.Action}:{table.Kind}:{table.Confidence:F2}:{string.Join("|", table.Evidence)}")
+                            .ToArray();
+                        success.OutputQualityValid = quality.IsValid;
+                        success.OutputQualityRequiresReview = quality.RequiresReview;
+                        success.OutputQualityDiagnostics = quality.Diagnostics
+                            .Select(diagnostic =>
+                                $"{(diagnostic.IsError ? "error" : "review")}:{diagnostic.Category}/{diagnostic.Signal}: {diagnostic.Description}")
+                            .ToArray();
+                        if (success.SanitizationDecisions.Count > 0)
+                        {
+                            success.Warnings = success.Warnings
+                                .Concat(success.SanitizationDecisions)
+                                .Distinct(StringComparer.Ordinal)
+                                .ToArray();
+                        }
+                        duplicateCandidates.Add(new DuplicateDocumentCandidate(
+                            inventory.Website.Name,
+                            page.SourceRelativePath,
+                            markdown,
+                            finalName));
 
                         siteEntries.Add(success);
                         reportEntries.Add(ReportEntry(success));
@@ -450,6 +592,10 @@ public sealed class ExtractCommand
                         siteEntries.Add(failed);
                         reportEntries.Add(ReportEntry(failed));
                     }
+                    standardOutput.WriteLine(
+                        $"Progress: processed {processedPageCount} page(s); " +
+                        $"completed writes {successfulWrites}; failed {failedPages}; " +
+                        $"skipped {skippedPages}; review {reviewPages}");
                 }
 
                 foreach (var missing in existingPages.Values
@@ -478,10 +624,23 @@ public sealed class ExtractCommand
                     pathSafety.SourceRoot,
                     inventory.Website.OutputDirectoryName,
                     "1",
-                    "1.0",
+                    "1.1",
                     siteEntries,
                     configFingerprint,
                     perSiteStatus);
+                var migrationService = new ManifestMigrationService();
+                if (existingManifest is not null)
+                {
+                    migrationService.ApplyV11MigrationFields(
+                        perSiteManifest,
+                        existingManifest.MigrationDiagnostics);
+                    perSiteManifest.MigrationStatus =
+                        existingManifest.MigrationStatus;
+                    perSiteManifest.MigrationRequiresReview =
+                        existingManifest.MigrationRequiresReview;
+                    perSiteManifest.MigrationDiagnostics =
+                        existingManifest.MigrationDiagnostics;
+                }
                 var validationResult = ManifestBuilder.ValidatePerSiteManifest(perSiteManifest);
                 if (!validationResult.IsValid)
                     throw new GlobalSafetyException(
@@ -505,6 +664,31 @@ public sealed class ExtractCommand
                         Pages = reportEntries,
                         Totals = ReportTotals(reportEntries)
                     });
+
+                var incrementalStates = siteEntries
+                    .Where(entry => !string.IsNullOrWhiteSpace(entry.SourceFingerprint))
+                    .Select(entry => new IncrementalPageState(
+                        entry.SourceSite,
+                        entry.SourceHtml,
+                        entry.SourceFingerprint!,
+                        entry.OutputFingerprint,
+                        entry.Status switch
+                        {
+                            ProcessingStatus.Success => "success",
+                            ProcessingStatus.RequiresReview => "review",
+                            ProcessingStatus.Failed => "failed",
+                            _ => "skipped"
+                        },
+                        entry.Status != ProcessingStatus.Failed))
+                    .ToArray();
+                var incrementalCheckpoint = new IncrementalProcessingService()
+                    .CreateCheckpoint(incrementalStates);
+                new AtomicOutputWriter(pathSafety).WriteUtf8Text(
+                    Path.Combine(pathSafety.OutputRoot,
+                        inventory.Website.OutputDirectoryName,
+                        ".extractor",
+                        "incremental-checkpoint.json"),
+                    new IncrementalProcessingService().Serialize(incrementalCheckpoint));
 
                 collectionWebsiteEntries.Add(new CollectionManifestWebsiteEntry
                 {
@@ -535,12 +719,33 @@ public sealed class ExtractCommand
                 });
             }
 
+            var duplicateResult = new DuplicateDetectionService().Detect(
+                duplicateCandidates,
+                configuration.Defaults.NearDuplicateThreshold);
+            var duplicateWarnings = duplicateResult.Groups
+                .Select(group =>
+                    $"{group.Kind} duplicate group {group.GroupId}: " +
+                    string.Join(", ",
+                        group.Members.Select(member =>
+                            $"{member.SourceSite}/{member.SourceRelativePath}")))
+                .ToArray();
+            foreach (var entry in collectionWebsiteEntries)
+            {
+                entry.Warnings = entry.Warnings
+                    .Concat(duplicateWarnings.Where(warning =>
+                        warning.Contains(
+                            entry.SourceSite + "/",
+                            StringComparison.OrdinalIgnoreCase)))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+            }
+
             var collectionStatus = CollectionStatus(collectionWebsiteEntries);
             var collectionManifest = ManifestBuilder.CreateCollectionManifest(
                 pathSafety.SourceRoot,
                 pathSafety.OutputRoot,
                 "1",
-                "1.0",
+                "1.1",
                 collectionWebsiteEntries,
                 collectionStatus);
             if (!ManifestBuilder.ValidateCollectionManifest(collectionManifest).IsValid)
@@ -556,15 +761,47 @@ public sealed class ExtractCommand
                     ReportVersion = "1",
                     ProcessingMode = "extract",
                     Websites = collectionWebsiteEntries.Select(entry => entry.SourceSite).ToArray(),
-                    Pages = Array.Empty<PageReportEntry>(),
+                    Pages = duplicateResult.Groups
+                        .SelectMany(group => group.Members)
+                        .Select(member => new PageReportEntry
+                        {
+                            SourceSite = member.SourceSite,
+                            RelativeSourcePath = member.SourceRelativePath,
+                            Status = member.Kind == DuplicateKind.Exact
+                                ? "exact-duplicate"
+                                : "near-duplicate",
+                            FinalFilename = member.FinalFilename,
+                            Confidence = member.Similarity,
+                            ExactDuplicateGroupId = member.Kind == DuplicateKind.Exact
+                                ? duplicateResult.Groups
+                                    .First(group => group.Members.Contains(member))
+                                    .GroupId
+                                : null,
+                            NearDuplicateGroupIds = member.Kind == DuplicateKind.Near
+                                ? duplicateResult.Groups
+                                    .Where(group => group.Members.Contains(member))
+                                    .Select(group => group.GroupId)
+                                    .ToArray()
+                                : Array.Empty<string>(),
+                            Warnings = new[]
+                            {
+                                $"Duplicate group; no merge/delete/overwrite performed."
+                            }
+                        })
+                        .ToArray(),
                     Totals = new Dictionary<string, int>
                     {
                         ["websites"] = collectionWebsiteEntries.Count,
                         ["converted"] = successfulWrites,
                         ["failed"] = failedPages,
                         ["skipped"] = skippedPages,
-                        ["review"] = reviewPages
-                    }
+                        ["review"] = reviewPages,
+                        ["exact_duplicate_groups"] = duplicateResult.Groups.Count(group =>
+                            group.Kind == DuplicateKind.Exact),
+                        ["near_duplicate_groups"] = duplicateResult.Groups.Count(group =>
+                            group.Kind == DuplicateKind.Near)
+                    },
+                    Warnings = duplicateWarnings
                 });
             standardOutput.WriteLine(
                 $"Collection report: {collectionReportResult.Paths["json"]}");
@@ -610,12 +847,23 @@ public sealed class ExtractCommand
         }
     }
 
+    private static double MetadataConfidenceToDouble(MetadataConfidenceCategory confidence) =>
+        confidence switch
+        {
+            MetadataConfidenceCategory.High => 0.90,
+            MetadataConfidenceCategory.Medium => 0.65,
+            _ => 0.35
+        };
+
     private sealed record PlannedPage(
         PageConfigurationResolution PageConfiguration,
         ContentCandidateSelectionResult Candidates,
         ErrorPageClassificationResult Classification,
         PageTitleDetectionResult Title,
-        DiscoveredTemplate? Template);
+        DiscoveredTemplate? Template,
+        BoilerplateDetectionResult? Boilerplate,
+        AuthorDateMetadataResult Metadata,
+        LanguageClassificationResult Language);
 
     private static async Task<IReadOnlyList<HtmlDocumentLoadResult>> LoadPagesAsync(
         WebsiteHtmlFileInventory inventory,
@@ -774,10 +1022,28 @@ public sealed class ExtractCommand
             : Math.Min(1, linkTextLength / (double)textLength);
     }
 
-    private static string ConvertToMarkdown(
+    private static (
+        string Markdown,
+        HtmlSanitizationResult Sanitization,
+        IReadOnlyList<TableRetentionInfo> TableConversions,
+        IReadOnlyList<AssetReferenceEvidence> AssetReferences) ConvertToMarkdown(
         HtmlDocumentLoadResult page,
-        PlannedPage planned)
+        PlannedPage planned,
+        string sourceRoot,
+        bool preserveImages,
+        string missingImageAction)
     {
+        if (page.Document is IHtmlDocument sourceDocument &&
+            planned.Boilerplate is not null)
+        {
+            foreach (var element in planned.Boilerplate.ExcludedElements
+                         .Where(element => element.Parent is not null)
+                         .ToArray())
+            {
+                element.Parent?.RemoveChild(element);
+            }
+        }
+
         IHtmlDocument document;
         var selected = planned.Candidates.SelectedCandidates.FirstOrDefault();
         if (selected is not null)
@@ -796,15 +1062,42 @@ public sealed class ExtractCommand
             foreach (var element in document.QuerySelectorAll(excluded).ToArray())
                 element.Parent?.RemoveChild(element);
         }
+        if (planned.Boilerplate is not null)
+        {
+            foreach (var element in planned.Boilerplate.ExcludedElements
+                         .Where(element => element.Parent is not null)
+                         .ToArray())
+            {
+                element.Parent?.RemoveChild(element);
+            }
+        }
 
-        document = new HtmlCleanupService().Clean(document);
-        var markdown = new MarkdownConverter().Convert(document).Trim();
+        var sanitizer = new HtmlCleanupService();
+        var sanitization = sanitizer.Sanitize(document);
+        document = sanitization.Document;
+        var converter = new MarkdownConverter();
+        var assetContext = string.IsNullOrWhiteSpace(page.AbsoluteSourcePath)
+            ? null
+            : new AssetResolutionContext
+            {
+                SourceRoot = sourceRoot,
+                SourceHtmlPath = page.AbsoluteSourcePath
+            };
+        var markdown = converter.Convert(
+            document,
+            assetContext,
+            missingImageAction,
+            preserveImages).Trim();
         if (string.IsNullOrWhiteSpace(markdown) &&
             !string.IsNullOrWhiteSpace(planned.Title.Title))
         {
             markdown = $"# {planned.Title.Title}";
         }
-        return markdown;
+        return (
+            markdown,
+            sanitization.Sanitization,
+            converter.TableConversions,
+            converter.AssetReferences);
     }
 
     private static PerSiteManifestPageEntry StatusEntry(
@@ -893,6 +1186,20 @@ public sealed class ExtractCommand
             OutputModificationStatus = entry.OutputFingerprint is null
                 ? "unavailable"
                 : "present",
+            SanitizationDecisions = entry.SanitizationDecisions,
+            TableConversions = entry.TableConversions,
+            BoilerplateDecisions = entry.BoilerplateDecisions,
+            Author = entry.Author,
+            PublicationDate = entry.PublicationDate,
+            ModificationDate = entry.ModificationDate,
+            DetectedLanguage = entry.DetectedLanguage,
+            MetadataConfidence = entry.MetadataConfidence,
+            LanguageConfidence = entry.LanguageConfidence,
+            MissingImages = entry.MissingImages,
+            AssetReferences = entry.AssetReferences,
+            OutputQualityValid = entry.OutputQualityValid,
+            OutputQualityRequiresReview = entry.OutputQualityRequiresReview,
+            OutputQualityDiagnostics = entry.OutputQualityDiagnostics,
             Warnings = entry.Warnings,
             FailureDetails = entry.Warnings.FirstOrDefault()
         };

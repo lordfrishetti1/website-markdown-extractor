@@ -35,7 +35,32 @@ public sealed class ErrorPageClassifier
         "default web site page",
         "domain for sale",
         "domain has expired",
-        "placeholder page"
+        "placeholder page",
+        "temporarily unavailable",
+        "maintenance mode",
+        "scheduled maintenance",
+        "site is offline",
+        "account suspended"
+    };
+
+    private static readonly string[] ServerErrorPhrases =
+    {
+        "the page cannot be found",
+        "page cannot be found",
+        "http error 404",
+        "http error 403",
+        "http error 500",
+        "internet information services",
+        "default web site page",
+        "the requested url was not found on this server",
+        "forbidden you don't have permission",
+        "the server encountered an internal error",
+        "nginx",
+        "apache",
+        "bad request",
+        "bad gateway",
+        "gateway timeout",
+        "service unavailable"
     };
 
     private static readonly string[] InterstitialPhrases =
@@ -179,6 +204,7 @@ public sealed class ErrorPageClassifier
         var headingError = ContainsAny(headingText, ErrorPhrases);
         var metadataError = HasErrorStatusMetadata(document);
         var bodyError = ContainsAny(visibleText, ErrorPhrases);
+        var serverSignature = ContainsAny(allText, ServerErrorPhrases);
         var configuredTitleMatch = MatchesConfiguredPattern(title, configuration.ErrorPagePatterns);
         var configuredHeadingMatch = MatchesConfiguredPattern(headingText, configuration.ErrorPagePatterns);
         var configuredMetadataMatch = MatchesConfiguredPattern(metadataText, configuration.ErrorPagePatterns);
@@ -212,6 +238,11 @@ public sealed class ErrorPageClassifier
         if (bodyError)
         {
             AddEvidence(evidence, "error-text", "error-terminology-in-body", "Visible body text contains error terminology; this signal alone never rejects a page.");
+        }
+
+        if (serverSignature)
+        {
+            AddEvidence(evidence, "server-signature", "known-server-error-signature", "Visible text or metadata contains an IIS, Apache, Nginx, or server-generated error signature.");
         }
 
         if (configuredPatternMatch)
@@ -278,13 +309,15 @@ public sealed class ErrorPageClassifier
             errorSelector,
             configuredPatternMatch,
             downloaderFailure,
-            knownErrorTemplate
+            knownErrorTemplate,
+            serverSignature
         }.Count(isPresent => isPresent);
         var clearErrorPage = contentIsWeak &&
-            (errorSelector && (errorTextContext || bodyError || metadataError || configuredPatternMatch) ||
+            (errorSelector && (errorTextContext || bodyError || metadataError || configuredPatternMatch || serverSignature) ||
              configuredPatternMatch ||
              metadataError && (errorTextContext || bodyError) ||
              downloaderFailure ||
+             serverSignature ||
              knownErrorTemplate && (errorTextContext || bodyError || metadataError));
         var uncertainErrorClassification = !hasStrongContent &&
             !empty &&

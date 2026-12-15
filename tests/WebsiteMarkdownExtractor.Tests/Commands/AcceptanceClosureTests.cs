@@ -205,6 +205,71 @@ public sealed class AcceptanceClosureTests
     }
 
     [Fact]
+    public async Task V11EndToEndAcceptancePreservesSourcesAndConverges()
+    {
+        using var fixture = new AcceptanceFixture();
+        var sourceBefore = Snapshot(fixture.SourceRoot);
+        var analyzeBefore = Snapshot(fixture.Root);
+
+        Assert.Equal(0, await new AnalyzeCommand().RunAsync(
+            new[] { "--source", fixture.SourceRoot, "--config", fixture.ConfigPath },
+            new StringWriter(),
+            new StringWriter()));
+        Assert.Equal(analyzeBefore, Snapshot(fixture.Root));
+
+        Assert.Equal(0, await new DryRunCommand().RunAsync(
+            new[] { "--source", fixture.SourceRoot, "--output", fixture.OutputRoot, "--config", fixture.ConfigPath },
+            new StringWriter(),
+            new StringWriter()));
+        Assert.Empty(Directory.EnumerateFiles(
+            fixture.OutputRoot,
+            "*.md",
+            SearchOption.AllDirectories)
+            .Where(path => !path.Contains(
+                $"{Path.DirectorySeparatorChar}.extractor{Path.DirectorySeparatorChar}",
+                StringComparison.OrdinalIgnoreCase)));
+
+        Assert.Equal(0, await new ExtractCommand().RunAsync(
+            new[] { "--source", fixture.SourceRoot, "--output", fixture.OutputRoot, "--config", fixture.ConfigPath },
+            new StringWriter(),
+            new StringWriter()));
+
+        var markdownFiles = Directory.EnumerateFiles(
+                fixture.OutputRoot,
+                "*.md",
+                SearchOption.AllDirectories)
+            .Where(path => !path.Contains(
+                $"{Path.DirectorySeparatorChar}.extractor{Path.DirectorySeparatorChar}",
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Assert.NotEmpty(markdownFiles);
+        var firstRun = markdownFiles.ToDictionary(
+            path => Path.GetRelativePath(fixture.OutputRoot, path),
+            File.ReadAllBytes,
+            StringComparer.OrdinalIgnoreCase);
+
+        Assert.Equal(sourceBefore, Snapshot(fixture.SourceRoot));
+        Assert.Equal(0, await new ExtractCommand().RunAsync(
+            new[] { "--source", fixture.SourceRoot, "--output", fixture.OutputRoot, "--config", fixture.ConfigPath },
+            new StringWriter(),
+            new StringWriter()));
+
+        var secondRun = Directory.EnumerateFiles(
+                fixture.OutputRoot,
+                "*.md",
+                SearchOption.AllDirectories)
+            .Where(path => !path.Contains(
+                $"{Path.DirectorySeparatorChar}.extractor{Path.DirectorySeparatorChar}",
+                StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(
+                path => Path.GetRelativePath(fixture.OutputRoot, path),
+                File.ReadAllBytes,
+                StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(firstRun, secondRun);
+        Assert.Equal(sourceBefore, Snapshot(fixture.SourceRoot));
+    }
+
+    [Fact]
     public void HelpAndVersionCommandsReturnSuccessfully()
     {
         Assert.Equal(0, InvokeMain(new[] { "--help" }));

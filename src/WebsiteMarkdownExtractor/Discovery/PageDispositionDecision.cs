@@ -91,4 +91,44 @@ public sealed class PageDispositionDecisionService
             "ready",
             "No candidate or rejection signal requires review.");
     }
+
+    public PageDispositionDecision Decide(
+        ContentCandidateSelectionResult candidates,
+        ErrorPageClassificationResult classification,
+        LanguageClassificationResult language,
+        string languageFilter)
+    {
+        var baseDisposition = Decide(candidates, classification);
+        if (!string.Equals(languageFilter, "english-only", StringComparison.OrdinalIgnoreCase))
+        {
+            return baseDisposition;
+        }
+
+        if (language.PrimaryLanguage == DetectedPrimaryLanguage.English)
+        {
+            return baseDisposition;
+        }
+
+        if (language.PrimaryLanguage == DetectedPrimaryLanguage.Unknown ||
+            language.RequiresReview)
+        {
+            return baseDisposition.Kind == PageDispositionDecisionKind.Ready
+                ? new PageDispositionDecision(
+                    PageDispositionDecisionKind.NeedsReview,
+                    "needs-review-language",
+                    "Language classification is uncertain under the English-only extraction policy.")
+                : baseDisposition;
+        }
+
+        if (baseDisposition.Kind == PageDispositionDecisionKind.Rejected ||
+            baseDisposition.Kind == PageDispositionDecisionKind.Skipped)
+        {
+            return baseDisposition;
+        }
+
+        return new PageDispositionDecision(
+            PageDispositionDecisionKind.Skipped,
+            "skipped-language-policy",
+            $"Page primary language '{language.PrimaryLanguage}' is excluded by the English-only policy.");
+    }
 }

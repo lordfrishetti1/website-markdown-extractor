@@ -14,6 +14,20 @@ public sealed class PageExplanation
     public string? SelectedTitle { get; init; }
     public string? TitleSource { get; init; }
     public IReadOnlyList<string> ExcludedElements { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> BoilerplateDecisions { get; init; } = Array.Empty<string>();
+    public string? Author { get; init; }
+    public string? PublicationDate { get; init; }
+    public string? ModificationDate { get; init; }
+    public string? DetectedLanguage { get; init; }
+    public IReadOnlyList<string> MissingImages { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> AssetReferences { get; init; } = Array.Empty<string>();
+    public string? ExactDuplicateGroupId { get; init; }
+    public IReadOnlyList<string> NearDuplicateGroupIds { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> TableConversions { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> SanitizationDecisions { get; init; } = Array.Empty<string>();
+    public bool OutputQualityValid { get; init; } = true;
+    public bool OutputQualityRequiresReview { get; init; }
+    public IReadOnlyList<string> OutputQualityDiagnostics { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> ErrorPageEvidence { get; init; } = Array.Empty<string>();
     public string? ExtractionConfidence { get; init; }
     public string? ProposedOutputFilename { get; init; }

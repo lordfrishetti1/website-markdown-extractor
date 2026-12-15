@@ -26,6 +26,7 @@ public sealed record HtmlDecodingDiagnostic(
 public sealed class HtmlDocumentLoadResult
 {
     public string SourceRelativePath { get; }
+    public string? AbsoluteSourcePath { get; }
     public string? HtmlText { get; }
     public IDocument? Document { get; }
     public HtmlEncodingEvidence? EncodingEvidence { get; }
@@ -40,9 +41,11 @@ public sealed class HtmlDocumentLoadResult
         IDocument? document,
         HtmlEncodingEvidence? encodingEvidence,
         int replacementCharacterCount,
-        IReadOnlyList<HtmlDecodingDiagnostic> diagnostics)
+        IReadOnlyList<HtmlDecodingDiagnostic> diagnostics,
+        string? absoluteSourcePath = null)
     {
         SourceRelativePath = sourceRelativePath;
+        AbsoluteSourcePath = absoluteSourcePath;
         HtmlText = htmlText;
         Document = document;
         EncodingEvidence = encodingEvidence;

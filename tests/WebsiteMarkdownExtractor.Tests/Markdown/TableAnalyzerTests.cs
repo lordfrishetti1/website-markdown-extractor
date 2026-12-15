@@ -339,5 +339,76 @@ public sealed class TableAnalyzerTests
         Assert.Contains(result.ComplexityFactors, f => f.Contains("rowspan") || f.Contains("colspan"));
     }
 
+    [Fact]
+    public void Analyze_NavigationTable_ReturnsNavigationRemove()
+    {
+        var table = GetTableFromHtml("""
+            <table role="navigation">
+              <tr><td><a href="/a">Home</a></td><td><a href="/b">About</a></td></tr>
+              <tr><td><a href="/c">Contact</a></td><td><a href="/d">History</a></td></tr>
+            </table>
+            """);
+
+        var result = _analyzer.AnalyzeTable(table);
+
+        Assert.Equal(TableConversionStrategy.NavigationRemove, result.Strategy);
+        Assert.Equal(TableKind.Navigation, result.Kind);
+        Assert.Contains("navigation", string.Join(" ", result.Evidence), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Analyze_NestedLayoutTable_ReturnsLayoutFlatten()
+    {
+        var table = GetTableFromHtml("""
+            <table role="presentation">
+              <tr>
+                <td><table><tr><td>Left</td></tr></table></td>
+                <td><table><tr><td>Right</td></tr></table></td>
+              </tr>
+            </table>
+            """);
+
+        var result = _analyzer.AnalyzeTable(table);
+
+        Assert.Equal(TableConversionStrategy.LayoutFlatten, result.Strategy);
+        Assert.True(result.Kind is TableKind.Layout or TableKind.NestedLayout);
+        Assert.Contains("nested tables", string.Join(" ", result.Evidence), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Analyze_ArticleTextInSingleTableCell_ReturnsArticleContainer()
+    {
+        var table = GetTableFromHtml("""
+            <table>
+              <tr><td>
+                <p>This preserved article paragraph contains the meaningful historical document text.</p>
+                <p>It continues with enough meaningful prose to distinguish the table from a layout spacer.</p>
+              </td></tr>
+            </table>
+            """);
+
+        var result = _analyzer.AnalyzeTable(table);
+
+        Assert.Equal(TableConversionStrategy.LayoutFlatten, result.Strategy);
+        Assert.Equal(TableKind.ArticleContainer, result.Kind);
+    }
+
+    [Fact]
+    public void Analyze_MixedComplexTable_ReturnsRetainHtml()
+    {
+        var table = GetTableFromHtml("""
+            <table>
+              <tr><td colspan="2"><p>First mixed cell with meaningful prose.</p><p>Second paragraph.</p></td></tr>
+              <tr><td>North</td><td>South</td></tr>
+            </table>
+            """);
+
+        var result = _analyzer.AnalyzeTable(table);
+
+        Assert.Equal(TableConversionStrategy.RetainHtml, result.Strategy);
+        Assert.Equal(TableKind.Mixed, result.Kind);
+        Assert.Contains(result.ComplexityFactors, factor => factor.Contains("colspan", StringComparison.OrdinalIgnoreCase));
+    }
+
     #endregion
 }

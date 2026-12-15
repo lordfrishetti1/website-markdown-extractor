@@ -23,6 +23,12 @@ public class ProvenanceSource
     /// <summary>Date, if reliably established (e.g., from metadata or frontmatter).</summary>
     public string? Date { get; set; }
 
+    public string? PublicationDate { get; set; }
+    public string? ModificationDate { get; set; }
+    public string? Language { get; set; }
+    public double? AuthorConfidence { get; set; }
+    public double? DateConfidence { get; set; }
+
     /// <summary>Original URL of the page, if available and reliable.</summary>
     public string? OriginalUrl { get; set; }
 

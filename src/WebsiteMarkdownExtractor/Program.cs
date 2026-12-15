@@ -22,7 +22,7 @@ public static class Program
         if (args.Length == 1 &&
             (args[0] == "--version" || args[0] == "-v"))
         {
-            Console.WriteLine("WebsiteMarkdownExtractor 1.0");
+            Console.WriteLine("WebsiteMarkdownExtractor 1.1");
             return 0;
         }
 
@@ -64,11 +64,13 @@ public static class Program
 
         if (args.Length > 0)
         {
-            Console.Error.WriteLine("Only the validate-config command is currently available.");
+            Console.Error.WriteLine($"Unknown command: {args[0]}");
+            Console.Error.WriteLine("Use --help to list available commands.");
             return 2;
         }
 
-        Console.WriteLine("WebsiteMarkdownExtractor scaffold. No extraction commands are implemented yet.");
+        Console.WriteLine("WebsiteMarkdownExtractor 1.1");
+        Console.WriteLine("Use --help to list available commands.");
         return 0;
     }
 }

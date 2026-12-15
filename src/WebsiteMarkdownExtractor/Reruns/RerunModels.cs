@@ -13,7 +13,8 @@ public enum RerunState
     WebsiteMissing,
     DifferentProvenance,
     OutputMissing,
-    OwnershipConflict
+    OwnershipConflict,
+    QualityRulesChanged
 }
 
 public enum RerunAction
@@ -43,4 +44,6 @@ public sealed record RerunInputs(
     string ModifiedOutputAction,
     string MissingSourceAction,
     OutputOwnershipStatus? OwnershipStatus,
-    bool? OutputExists);
+    bool? OutputExists,
+    string? ManifestVersion = null,
+    bool QualityRulesChanged = false);

@@ -14,4 +14,8 @@ public sealed class TableRetentionInfo
     /// Gets the number of rows in the retained table.
     /// </summary>
     public int RowCount { get; init; }
+    public TableKind Kind { get; init; } = TableKind.Unrecognized;
+    public double Confidence { get; init; }
+    public IReadOnlyList<string> Evidence { get; init; } = Array.Empty<string>();
+    public string Action { get; init; } = "retain-html";
 }

@@ -347,6 +347,19 @@ public sealed class DryRunCommand
                         MatchedRuleProfile = analysis?.MatchedRuleProfile,
                         ContentSelectorOrMethod = analysis?.ContentSelectorOrMethod,
                         ErrorPageStatus = analysis?.ErrorPageStatus,
+                        Author = analysis?.Metadata.Author,
+                        PublicationDate = analysis?.Metadata.PublicationDate,
+                        ModificationDate = analysis?.Metadata.ModificationDate,
+                        DetectedLanguage = analysis?.Language.PrimaryLanguage.ToString(),
+                        SanitizationDecisions = Array.Empty<string>(),
+                        TableConversions = Array.Empty<string>(),
+                        BoilerplateDecisions = analysis?.Boilerplate.Decisions
+                            .Select(decision =>
+                                $"{decision.Disposition}:{decision.Confidence}:{decision.ElementPath}")
+                            .ToArray() ?? Array.Empty<string>(),
+                        OutputQualityValid = true,
+                        OutputQualityRequiresReview = false,
+                        OutputQualityDiagnostics = Array.Empty<string>(),
                         Warnings = warnings
                     };
                     sitePageStates.Add(pageState);
@@ -372,6 +385,19 @@ public sealed class DryRunCommand
                         LinkDensity = analysis?.LinkDensity,
                         Confidence = analysis?.Confidence,
                         ErrorPageStatus = analysis?.ErrorPageStatus,
+                        Author = analysis?.Metadata.Author,
+                        PublicationDate = analysis?.Metadata.PublicationDate,
+                        ModificationDate = analysis?.Metadata.ModificationDate,
+                        DetectedLanguage = analysis?.Language.PrimaryLanguage.ToString(),
+                        SanitizationDecisions = Array.Empty<string>(),
+                        TableConversions = Array.Empty<string>(),
+                        BoilerplateDecisions = analysis?.Boilerplate.Decisions
+                            .Select(decision =>
+                                $"{decision.Disposition}:{decision.Confidence}:{decision.ElementPath}")
+                            .ToArray() ?? Array.Empty<string>(),
+                        OutputQualityValid = true,
+                        OutputQualityRequiresReview = false,
+                        OutputQualityDiagnostics = Array.Empty<string>(),
                         Warnings = warnings,
                         FailureDetails = rerunDecision.Action == RerunAction.RequiresReview
                             ? rerunDecision.Reason
@@ -590,6 +616,17 @@ public sealed class DryRunCommand
                 classification,
                 candidates,
                 pageConfiguration);
+            var metadata = new MetadataExtractionService().Extract(
+                page.Document!,
+                pageConfiguration);
+            var language = new LanguageDetectionService().Detect(page.Document!);
+            var boilerplate = new BoilerplateDetectionService().Detect(
+                templates,
+                loadedPages,
+                page,
+                classification,
+                candidates,
+                pageConfiguration);
 
             var selectedText = candidates.SelectedCandidates.Count > 0
                 ? string.Join(
@@ -665,7 +702,9 @@ public sealed class DryRunCommand
 
             var disposition = new PageDispositionDecisionService().Decide(
                 candidates,
-                classification);
+                classification,
+                language,
+                configuration.Defaults.LanguageFilter);
 
             result[page.SourceRelativePath] = new DryRunPageAnalysis(
                 characterCount,
@@ -679,7 +718,10 @@ public sealed class DryRunCommand
                 contentMethod,
                 errorPageStatus,
                 disposition,
-                warnings);
+                warnings,
+                metadata,
+                language,
+                boilerplate);
         }
 
         return result;
@@ -696,7 +738,10 @@ public sealed class DryRunCommand
         string ContentSelectorOrMethod,
         string ErrorPageStatus,
         PageDispositionDecision Disposition,
-        IReadOnlyList<string> Warnings);
+        IReadOnlyList<string> Warnings,
+        AuthorDateMetadataResult Metadata,
+        LanguageClassificationResult Language,
+        BoilerplateDetectionResult Boilerplate);
 
     private static IReadOnlyList<string> BuildMeaningfulComponents(string sourceRelativePath)
     {

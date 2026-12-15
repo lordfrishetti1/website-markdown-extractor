@@ -72,6 +72,39 @@ public sealed class ConfigurationValidator
                 "lowConfidenceAction",
                 "low-confidence action",
                 Add);
+            ValidateEnum(
+                defaults.LanguageFilter,
+                Values("preserve", "english-only"),
+                "defaults",
+                "languageFilter",
+                "language filter",
+                Add);
+            ValidateEnum(
+                defaults.MissingImageAction,
+                Values("preserve", "placeholder", "omit"),
+                "defaults",
+                "missingImageAction",
+                "missing-image action",
+                Add);
+            if (!double.IsFinite(defaults.NearDuplicateThreshold) ||
+                defaults.NearDuplicateThreshold < 0 ||
+                defaults.NearDuplicateThreshold > 1)
+            {
+                Add("defaults", "nearDuplicateThreshold",
+                    "Near-duplicate threshold must be a finite number between 0 and 1.");
+            }
+            ValidateEnum(
+                defaults.OutputQualityMode,
+                Values("balanced", "strict"),
+                "defaults",
+                "outputQualityMode",
+                "output quality mode",
+                Add);
+            if (defaults.MaximumConcurrency < 1 || defaults.MaximumConcurrency > 32)
+            {
+                Add("defaults", "maximumConcurrency",
+                    "Maximum concurrency must be between 1 and 32.");
+            }
 
             if (!defaults.PreserveEstablishedNames)
             {

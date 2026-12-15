@@ -267,6 +267,43 @@ public sealed class ErrorPageClassifierTests
         Assert.Contains(result.Evidence, item => item.Signal == "configured-error-pattern");
     }
 
+    [Theory]
+    [InlineData("The page cannot be found", "Internet Information Services")]
+    [InlineData("The requested URL was not found on this server", "Apache")]
+    [InlineData("404 Not Found", "nginx")]
+    public void RejectsHistoricalServerGeneratedErrorSignatures(string heading, string serverName)
+    {
+        var document = Parse($$"""
+            <html>
+              <head><title>{{serverName}} {{heading}}</title></head>
+              <body><h1>{{heading}}</h1><p>{{serverName}} generated this response.</p></body>
+            </html>
+            """);
+
+        var result = _classifier.Classify("site/server-error.html", document, new ExtractorConfiguration());
+
+        Assert.True(result.IsRejected);
+        Assert.Equal(PageClassificationKind.ErrorPage, result.Kind);
+        Assert.Contains(result.Evidence, item => item.Signal == "known-server-error-signature");
+    }
+
+    [Fact]
+    public void RejectsMaintenancePagesWithoutSubstantialDocumentContent()
+    {
+        var document = Parse("""
+            <html>
+              <head><title>Scheduled Maintenance</title></head>
+              <body><main><h1>Temporarily unavailable</h1><p>This site is offline for scheduled maintenance.</p></main></body>
+            </html>
+            """);
+
+        var result = _classifier.Classify("site/maintenance.html", document, new ExtractorConfiguration());
+
+        Assert.True(result.IsRejected);
+        Assert.Equal(PageClassificationKind.Placeholder, result.Kind);
+        Assert.Contains(result.Evidence, item => item.Signal == "placeholder-text");
+    }
+
     private static ContentCandidateSelectionResult SelectContent(IDocument document, string? selector = null)
     {
         var configuration = new ExtractorConfiguration { ConfigVersion = 1 };

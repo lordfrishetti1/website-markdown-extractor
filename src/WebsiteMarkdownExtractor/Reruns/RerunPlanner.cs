@@ -49,6 +49,39 @@ public sealed class RerunPlanner
                 "Existing output ownership or provenance is unsafe to replace.");
         }
 
+        if (inputs.QualityRulesChanged)
+        {
+            if (inputs.OutputExists is false)
+            {
+                return new RerunDecision(
+                    RerunState.QualityRulesChanged,
+                    RerunAction.Extract,
+                    true,
+                    false,
+                    "QUALITY-RULES-CHANGED OUTPUT-MISSING",
+                    "The source output is missing; v1.1 quality rules may regenerate it through normal validation.");
+            }
+
+            if (inputs.OwnershipStatus is not OutputOwnershipStatus.OwnedAndMatched)
+            {
+                return new RerunDecision(
+                    RerunState.QualityRulesChanged,
+                    RerunAction.RequiresReview,
+                    false,
+                    true,
+                    "QUALITY-RULES-CHANGED OWNERSHIP-UNCERTAIN",
+                    "New quality rules changed, but existing output ownership is uncertain; existing output is preserved.");
+            }
+
+            return new RerunDecision(
+                RerunState.QualityRulesChanged,
+                RerunAction.RequiresReview,
+                false,
+                true,
+                "QUALITY-RULES-CHANGED",
+                "Existing output may no longer satisfy v1.1 quality rules; replacement requires review.");
+        }
+
         var sourceFingerprint = inputs.CurrentSourceFingerprint?.Trim();
         var manifestFingerprint = inputs.ManifestSourceFingerprint?.Trim();
 

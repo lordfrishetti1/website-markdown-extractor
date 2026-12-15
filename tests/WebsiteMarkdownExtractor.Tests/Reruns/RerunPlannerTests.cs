@@ -212,6 +212,39 @@ public sealed class RerunPlannerTests
         Assert.Equal("OWNERSHIP-CONFLICT", decision.ReportCode);
     }
 
+    [Fact]
+    public void QualityRulesChangePreservesExistingOwnedOutputByDefault()
+    {
+        var decision = Plan(
+            sourceExists: true,
+            manifestSource: "same",
+            ownership: OutputOwnershipStatus.OwnedAndMatched,
+            outputExists: true,
+            qualityRulesChanged: true);
+
+        Assert.Equal(RerunState.QualityRulesChanged, decision.State);
+        Assert.Equal(RerunAction.RequiresReview, decision.Action);
+        Assert.False(decision.ShouldWrite);
+        Assert.True(decision.PreserveOutput);
+        Assert.Contains("QUALITY-RULES-CHANGED", decision.ReportCode);
+    }
+
+    [Fact]
+    public void QualityRulesChangeAllowsMissingOutputRegeneration()
+    {
+        var decision = Plan(
+            sourceExists: true,
+            manifestSource: "same",
+            ownership: null,
+            outputExists: false,
+            qualityRulesChanged: true);
+
+        Assert.Equal(RerunState.QualityRulesChanged, decision.State);
+        Assert.Equal(RerunAction.Extract, decision.Action);
+        Assert.True(decision.ShouldWrite);
+        Assert.False(decision.PreserveOutput);
+    }
+
     private static RerunDecision Plan(
         bool sourceExists,
         string? manifestSource,
@@ -222,7 +255,8 @@ public sealed class RerunPlannerTests
         string modifiedAction = "review",
         string missingAction = "preserve",
         bool preserveNames = true,
-        bool deleteMissingOutputs = false)
+        bool deleteMissingOutputs = false,
+        bool qualityRulesChanged = false)
     {
         return new RerunPlanner().Plan(new RerunInputs(
             SourceExists: sourceExists,
@@ -235,6 +269,7 @@ public sealed class RerunPlannerTests
             ModifiedOutputAction: modifiedAction,
             MissingSourceAction: missingAction,
             OwnershipStatus: ownership,
-            OutputExists: outputExists));
+            OutputExists: outputExists,
+            QualityRulesChanged: qualityRulesChanged));
     }
 }

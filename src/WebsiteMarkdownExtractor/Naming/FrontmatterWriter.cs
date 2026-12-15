@@ -42,6 +42,31 @@ public static class FrontmatterWriter
             sb.Append("date: ").AppendLine(QuoteYamlString(source.Date));
         }
 
+        if (!string.IsNullOrEmpty(source.PublicationDate))
+        {
+            sb.Append("publication_date: ").AppendLine(QuoteYamlString(source.PublicationDate));
+        }
+
+        if (!string.IsNullOrEmpty(source.ModificationDate))
+        {
+            sb.Append("modification_date: ").AppendLine(QuoteYamlString(source.ModificationDate));
+        }
+
+        if (!string.IsNullOrEmpty(source.Language))
+        {
+            sb.Append("language: ").AppendLine(QuoteYamlString(source.Language));
+        }
+
+        if (source.AuthorConfidence.HasValue)
+        {
+            sb.Append("author_confidence: ").AppendLine(source.AuthorConfidence.Value.ToString("F4", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        if (source.DateConfidence.HasValue)
+        {
+            sb.Append("date_confidence: ").AppendLine(source.DateConfidence.Value.ToString("F4", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         if (!string.IsNullOrEmpty(source.OriginalUrl))
         {
             sb.Append("original_url: ").AppendLine(QuoteYamlString(source.OriginalUrl));

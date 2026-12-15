@@ -16,7 +16,7 @@ public sealed class BoilerplateDetectionService
         "cart", "category", "consent", "cookie", "footer", "header", "login", "menu",
         "navigation", "newsletter", "next", "pagination", "popup", "prev", "previous", "privacy", "recommendation",
         "recommendations", "related", "search", "share", "sidebar", "social", "subscribe",
-        "tag", "tagcloud", "toolbar", "widget"
+        "tag", "tagcloud", "toolbar", "widget", "comment", "comments", "form"
     };
     private static readonly HashSet<string> FurnitureRoles = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -30,7 +30,9 @@ public sealed class BoilerplateDetectionService
     private static readonly string[] InterfaceText =
     {
         "subscribe", "share this", "log in", "cookie preferences", "related posts",
-        "related articles", "search this site", "previous page", "next page"
+        "related articles", "search this site", "previous page", "next page",
+        "comment", "comments", "post a comment", "sign in", "create account",
+        "shopping cart", "advertisement", "advert", "tag cloud", "all tags"
     };
     private static readonly string[] DocumentRoleText =
     {
@@ -316,7 +318,7 @@ public sealed class BoilerplateDetectionService
         document.QuerySelectorAll(
                 "body, header, nav, footer, aside, form, [role], [id], [class], " +
                 "main, article, section, blockquote, table, td, th, tr, p, h1, h2, h3, h4, h5, h6, " +
-                "ul, ol, li, dl, dt, dd, pre")
+                "ul, ol, li, dl, dt, dd, pre, div, center, font, cite")
             .Distinct();
 
     private static string CreateStructuralSignature(
@@ -586,14 +588,21 @@ public sealed class BoilerplateDetectionService
             return (BoilerplateDisposition.Exclude, BoilerplateConfidenceCategory.High);
         }
 
-        var protectedContent = overlapsSelectedContent ||
-                               snapshot.IsContentTag ||
-                               snapshot.HasTableContent ||
-                               snapshot.HasDirectText ||
-                               snapshot.SubstantialProse ||
-                               snapshot.HasParagraphOrQuote && !snapshot.HighLinkDensity ||
-                               snapshot.HasDocumentRoleText ||
-                               (snapshot.TagName is "header" or "footer") && snapshot.HasHeading;
+        var obviousInterfaceSignal =
+            snapshot.IdentityFurniture ||
+            snapshot.SemanticFurniture ||
+            snapshot.HighLinkDensity ||
+            snapshot.HasInterfaceText ||
+            snapshot.HasControls;
+        var protectedContent = !obviousInterfaceSignal &&
+                               (overlapsSelectedContent ||
+                                snapshot.IsContentTag ||
+                                snapshot.HasTableContent ||
+                                snapshot.HasDirectText ||
+                                snapshot.SubstantialProse ||
+                                snapshot.HasParagraphOrQuote ||
+                                snapshot.HasDocumentRoleText ||
+                                (snapshot.TagName is "header" or "footer") && snapshot.HasHeading);
         if (protectedContent)
         {
             return (BoilerplateDisposition.Preserve, BoilerplateConfidenceCategory.High);
@@ -612,14 +621,15 @@ public sealed class BoilerplateDetectionService
         }
 
         var recurringFurniture =
-            hasRecurringTemplate &&
-            snapshot.RepeatedStructure &&
+            (snapshot.RepeatedStructure || snapshot.RepeatedText) &&
             (snapshot.IdentityFurniture ||
              snapshot.SemanticFurniture &&
              (snapshot.HighLinkDensity ||
               snapshot.HasInterfaceText ||
-              snapshot.HasGenericCopyrightText) ||
-             snapshot.HighLinkDensity && snapshot.HasInterfaceText);
+              snapshot.HasGenericCopyrightText ||
+              snapshot.HasControls) ||
+             snapshot.HighLinkDensity && snapshot.HasInterfaceText ||
+             snapshot.HasControls && snapshot.HasInterfaceText);
         if (recurringFurniture)
         {
             return (BoilerplateDisposition.Exclude, BoilerplateConfidenceCategory.High);

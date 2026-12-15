@@ -95,6 +95,11 @@ public sealed class ReportWriter
             "template_id","matched_rule_profile","content_selector_or_method",
             "meaningful_character_count","meaningful_word_count","link_density","confidence",
             "preferred_filename","final_filename","collision_status","error_page_status",
+            "sanitization_decisions","table_conversions","boilerplate_decisions",
+            "author","publication_date","modification_date","detected_language",
+            "metadata_confidence","language_confidence","missing_images","asset_references",
+            "exact_duplicate_group_id","near_duplicate_group_ids",
+            "output_quality_valid","output_quality_requires_review","output_quality_diagnostics",
             "source_fingerprint_status","output_modification_status","warnings","failure_details"
         };
 
@@ -109,6 +114,19 @@ public sealed class ReportWriter
                 page.MeaningfulCharacterCount.ToString(),page.MeaningfulWordCount.ToString(),
                 page.LinkDensity?.ToString("0.####") ?? "",page.Confidence?.ToString("0.####") ?? "",
                 page.PreferredFilename,page.FinalFilename,page.CollisionStatus,page.ErrorPageStatus,
+                string.Join(" | ", page.SanitizationDecisions),
+                string.Join(" | ", page.TableConversions),
+                string.Join(" | ", page.BoilerplateDecisions),
+                page.Author,page.PublicationDate,page.ModificationDate,page.DetectedLanguage,
+                page.MetadataConfidence?.ToString("0.####") ?? "",
+                page.LanguageConfidence?.ToString("0.####") ?? "",
+                string.Join(" | ", page.MissingImages),
+                string.Join(" | ", page.AssetReferences),
+                page.ExactDuplicateGroupId,
+                string.Join(" | ", page.NearDuplicateGroupIds),
+                page.OutputQualityValid ? "true" : "false",
+                page.OutputQualityRequiresReview ? "true" : "false",
+                string.Join(" | ", page.OutputQualityDiagnostics),
                 page.SourceFingerprintStatus,page.OutputModificationStatus,
                 string.Join(" | ", page.Warnings),page.FailureDetails
             };
@@ -141,8 +159,8 @@ public sealed class ReportWriter
         sb.AppendLine();
         sb.AppendLine("## Pages");
         sb.AppendLine();
-        sb.AppendLine("| Status | Source | Title | Final filename | Confidence | Warnings |");
-        sb.AppendLine("|---|---|---|---|---:|---|");
+        sb.AppendLine("| Status | Source | Title | Final filename | Confidence | Language | Author | Date | Quality | Duplicate | Warnings |");
+        sb.AppendLine("|---|---|---|---|---:|---|---|---|---|---|---|");
         foreach (var page in report.Pages)
         {
             sb.Append("| ")
@@ -151,6 +169,15 @@ public sealed class ReportWriter
               .Append(EscapeMarkdown(page.DetectedTitle)).Append(" | ")
               .Append(EscapeMarkdown(page.FinalFilename)).Append(" | ")
               .Append(page.Confidence?.ToString("0.####") ?? "").Append(" | ")
+              .Append(EscapeMarkdown(page.DetectedLanguage)).Append(" | ")
+              .Append(EscapeMarkdown(page.Author)).Append(" | ")
+              .Append(EscapeMarkdown(page.PublicationDate)).Append(" | ")
+              .Append(page.OutputQualityValid ? "valid" : "invalid")
+              .Append(page.OutputQualityRequiresReview ? "/review" : "").Append(" | ")
+              .Append(EscapeMarkdown(page.ExactDuplicateGroupId ??
+                                        (page.NearDuplicateGroupIds.Count > 0
+                                            ? string.Join(", ", page.NearDuplicateGroupIds)
+                                            : null))).Append(" | ")
               .Append(EscapeMarkdown(string.Join("; ", page.Warnings))).AppendLine(" |");
         }
         return sb.ToString();
@@ -173,8 +200,8 @@ public sealed class ReportWriter
         sb.AppendLine();
         sb.AppendLine("## Pages");
         sb.AppendLine();
-        sb.AppendLine("| Status | Source site | Source | Title | Failure details |");
-        sb.AppendLine("|---|---|---|---|---|");
+        sb.AppendLine("| Status | Source site | Source | Title | Language | Author | Quality | Duplicate | Failure details | Warnings |");
+        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|");
         foreach (var page in report.Pages)
         {
             sb.Append("| ")
@@ -182,7 +209,16 @@ public sealed class ReportWriter
               .Append(EscapeMarkdown(page.SourceSite)).Append(" | ")
               .Append(EscapeMarkdown(page.RelativeSourcePath)).Append(" | ")
               .Append(EscapeMarkdown(page.DetectedTitle)).Append(" | ")
-              .Append(EscapeMarkdown(page.FailureDetails)).AppendLine(" |");
+              .Append(EscapeMarkdown(page.DetectedLanguage)).Append(" | ")
+              .Append(EscapeMarkdown(page.Author)).Append(" | ")
+              .Append(page.OutputQualityValid ? "valid" : "invalid")
+              .Append(page.OutputQualityRequiresReview ? "/review" : "").Append(" | ")
+              .Append(EscapeMarkdown(page.ExactDuplicateGroupId ??
+                                        (page.NearDuplicateGroupIds.Count > 0
+                                            ? string.Join(", ", page.NearDuplicateGroupIds)
+                                            : null))).Append(" | ")
+              .Append(EscapeMarkdown(page.FailureDetails)).Append(" | ")
+              .Append(EscapeMarkdown(string.Join("; ", page.Warnings))).AppendLine(" |");
         }
         return sb.ToString();
     }

@@ -86,6 +86,29 @@ public sealed class PerSiteManifestPageEntry
     /// <summary>Error or non-content classification status.</summary>
     public string? ErrorPageStatus { get; set; }
 
+    /// <summary>Active-content elements, attributes, or URLs removed during sanitization.</summary>
+    public IReadOnlyList<string> SanitizationDecisions { get; set; } = Array.Empty<string>();
+
+    /// <summary>Table classification and conversion decisions.</summary>
+    public IReadOnlyList<string> TableConversions { get; set; } = Array.Empty<string>();
+
+    /// <summary>Conservative boilerplate detection decisions.</summary>
+    public IReadOnlyList<string> BoilerplateDecisions { get; set; } = Array.Empty<string>();
+
+    public string? Author { get; set; }
+    public string? PublicationDate { get; set; }
+    public string? ModificationDate { get; set; }
+    public string? DetectedLanguage { get; set; }
+    public double? MetadataConfidence { get; set; }
+    public double? LanguageConfidence { get; set; }
+    public IReadOnlyList<string> MissingImages { get; set; } = Array.Empty<string>();
+    public IReadOnlyList<string> AssetReferences { get; set; } = Array.Empty<string>();
+    public string? ExactDuplicateGroupId { get; set; }
+    public IReadOnlyList<string> NearDuplicateGroupIds { get; set; } = Array.Empty<string>();
+    public bool OutputQualityValid { get; set; }
+    public bool OutputQualityRequiresReview { get; set; }
+    public IReadOnlyList<string> OutputQualityDiagnostics { get; set; } = Array.Empty<string>();
+
     /// <summary>Extraction confidence (0.0 to 1.0).</summary>
     public double? ExtractionConfidence { get; set; }
 
@@ -154,6 +177,9 @@ public sealed class PerSiteManifest
 
     /// <summary>Timestamp of last update (may be null if not tracked).</summary>
     public DateTime? UpdatedAt { get; set; }
+    public string? MigrationStatus { get; set; }
+    public bool? MigrationRequiresReview { get; set; }
+    public IReadOnlyList<string> MigrationDiagnostics { get; set; } = Array.Empty<string>();
 }
 
 /// <summary>
@@ -211,6 +237,8 @@ public sealed class CollectionManifestWebsiteEntry
 
     /// <summary>References to reports produced for this website.</summary>
     public IReadOnlyList<string> ReportReferences { get; set; } = Array.Empty<string>();
+    public string? MigrationStatus { get; set; }
+    public bool? MigrationRequiresReview { get; set; }
 }
 
 /// <summary>
@@ -273,4 +301,7 @@ public sealed class CollectionManifest
 
     /// <summary>Timestamp of last update (may be null if not tracked).</summary>
     public DateTime? UpdatedAt { get; set; }
+    public string? MigrationStatus { get; set; }
+    public bool? MigrationRequiresReview { get; set; }
+    public IReadOnlyList<string> MigrationDiagnostics { get; set; } = Array.Empty<string>();
 }

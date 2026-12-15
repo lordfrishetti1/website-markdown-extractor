@@ -19,6 +19,19 @@ public sealed class DryRunPageState
     public string? MatchedRuleProfile { get; init; }
     public string? ContentSelectorOrMethod { get; init; }
     public string? ErrorPageStatus { get; init; }
+    public string? Author { get; init; }
+    public string? PublicationDate { get; init; }
+    public string? ModificationDate { get; init; }
+    public string? DetectedLanguage { get; init; }
+    public IReadOnlyList<string> SanitizationDecisions { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> TableConversions { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> BoilerplateDecisions { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> MissingImages { get; init; } = Array.Empty<string>();
+    public string? ExactDuplicateGroupId { get; init; }
+    public IReadOnlyList<string> NearDuplicateGroupIds { get; init; } = Array.Empty<string>();
+    public bool OutputQualityValid { get; init; } = true;
+    public bool OutputQualityRequiresReview { get; init; }
+    public IReadOnlyList<string> OutputQualityDiagnostics { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
 }
 

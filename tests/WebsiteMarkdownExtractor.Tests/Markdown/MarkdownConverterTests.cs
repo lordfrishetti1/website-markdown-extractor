@@ -400,6 +400,183 @@ public sealed class MarkdownConverterTests
         Assert.Contains(@"a\|b", result);
     }
 
+    [Fact]
+    public void Convert_LocalFoundImage_PreservesReferenceAndCaption()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "WME-Image-" + Guid.NewGuid().ToString("N"));
+        var pageDirectory = Directory.CreateDirectory(Path.Combine(root, "pages")).FullName;
+        Directory.CreateDirectory(Path.Combine(root, "images"));
+        File.WriteAllBytes(Path.Combine(root, "images", "church.jpg"), new byte[] { 1, 2, 3 });
+        var pagePath = Path.Combine(pageDirectory, "article.html");
+
+        try
+        {
+            var doc = ParseHtml("""
+                <figure>
+                  <img src="../images/church.jpg" alt="Historic church">
+                  <figcaption>The historic church building.</figcaption>
+                </figure>
+                """);
+            var converter = new MarkdownConverter();
+            var result = converter.Convert(doc, new AssetResolutionContext
+            {
+                SourceRoot = root,
+                SourceHtmlPath = pagePath
+            }, "preserve");
+
+            Assert.Contains("../images/church.jpg", result);
+            Assert.Contains("Historic church", result);
+            Assert.Contains("The historic church building.", result);
+            Assert.Contains(converter.AssetReferences, evidence =>
+                evidence.Status == AssetReferenceStatus.LocalFound);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("preserve", "missing.jpg")]
+    [InlineData("placeholder", "[Missing image: Missing church]")]
+    [InlineData("omit", "")]
+    public void Convert_MissingLocalImage_AppliesConfiguredPolicy(
+        string policy,
+        string expected)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "WME-Missing-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var pagePath = Path.Combine(root, "article.html");
+
+        try
+        {
+            var doc = ParseHtml("""<img src="missing.jpg" alt="Missing church">""");
+            var converter = new MarkdownConverter();
+            var result = converter.Convert(doc, new AssetResolutionContext
+            {
+                SourceRoot = root,
+                SourceHtmlPath = pagePath
+            }, policy);
+
+            if (policy == "omit")
+            {
+                Assert.Empty(result);
+            }
+            else
+            {
+                Assert.Contains(expected, result);
+            }
+            Assert.Contains(converter.AssetReferences, evidence =>
+                evidence.Status == AssetReferenceStatus.LocalMissing &&
+                evidence.OriginalReference == "missing.jpg");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void Convert_RemoteAndTrackingImages_ReportsWithoutDownloading()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "WME-Remote-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var doc = ParseHtml("""
+                <img src="https://example.org/photo.jpg" alt="Remote photo">
+                <img src="/tracking/pixel.gif" width="1" height="1" alt="">
+                """);
+            var converter = new MarkdownConverter();
+            var result = converter.Convert(doc, new AssetResolutionContext
+            {
+                SourceRoot = root,
+                SourceHtmlPath = Path.Combine(root, "article.html")
+            }, "preserve");
+
+            Assert.Contains("https://example.org/photo.jpg", result);
+            Assert.DoesNotContain("tracking/pixel.gif", result);
+            Assert.Contains(converter.AssetReferences, evidence =>
+                evidence.Status == AssetReferenceStatus.RemoteReference);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void Convert_NavigationTable_RemovesTableBoilerplate()
+    {
+        var doc = ParseHtml("""
+            <body>
+              <table role="navigation">
+                <tr><td><a href="/home">Home</a></td><td><a href="/about">About</a></td></tr>
+                <tr><td><a href="/contact">Contact</a></td><td><a href="/history">History</a></td></tr>
+              </table>
+              <p>The sermon remains meaningful.</p>
+            </body>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.DoesNotContain("Home", result);
+        Assert.DoesNotContain("/home", result);
+        Assert.Contains("The sermon remains meaningful.", result);
+        Assert.Contains(_converter.TableConversions, table =>
+            table.Action == "remove-navigation" && table.Kind == TableKind.Navigation);
+    }
+
+    [Fact]
+    public void Convert_ArticleTableContainer_PreservesArticleText()
+    {
+        var doc = ParseHtml("""
+            <table>
+              <tr><td>
+                <p>This historical article remains inside a layout table and must not be discarded.</p>
+                <p>Its second paragraph is also meaningful document text.</p>
+              </td></tr>
+            </table>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("historical article remains inside", result);
+        Assert.Contains("second paragraph", result);
+        Assert.Contains(_converter.TableConversions, table =>
+            table.Action == "flatten-layout" && table.Kind == TableKind.ArticleContainer);
+    }
+
+    [Fact]
+    public void Convert_MixedComplexTable_RetainsSafeHtmlAndText()
+    {
+        var doc = ParseHtml("""
+            <table>
+              <tr><td colspan="2">
+                <p>Meaningful text</p>
+                <script>alert('unsafe')</script>
+              </td></tr>
+            </table>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("Meaningful text", result);
+        Assert.DoesNotContain("<script", result);
+        Assert.DoesNotContain("alert(", result);
+        Assert.Contains(_converter.RetainedTables, table =>
+            table.Kind == TableKind.Mixed && table.ComplexityFactors.Count > 0);
+    }
+
     #endregion
 
     #region Escaping Tests
@@ -558,6 +735,99 @@ public sealed class MarkdownConverterTests
         var doc = ParseHtml(html);
         var result = _converter.Convert(doc);
         Assert.Empty(result);
+    }
+
+    [Fact]
+    public void Convert_NestedOutlines_PreservesNesting()
+    {
+        var doc = ParseHtml("""
+            <ol>
+              <li>First
+                <ul><li>Nested one</li><li>Nested two</li></ul>
+              </li>
+              <li>Second</li>
+            </ol>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("1. First", result);
+        Assert.Contains("Nested one", result);
+        Assert.Contains("Nested two", result);
+        Assert.Contains("2. Second", result);
+    }
+
+    [Fact]
+    public void Convert_DescriptionList_PreservesTermsAndDescriptions()
+    {
+        var doc = ParseHtml("""
+            <dl>
+              <dt>Faith</dt><dd>Confidence in historical belief.</dd>
+              <dt>Grace</dt><dd>Divine favor.</dd>
+            </dl>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("**Faith**", result);
+        Assert.Contains(": Confidence in historical belief.", result);
+        Assert.Contains("**Grace**", result);
+        Assert.Contains(": Divine favor.", result);
+    }
+
+    [Fact]
+    public void Convert_HistoricalInlineTags_PreservesTextAndSubstructure()
+    {
+        var doc = ParseHtml("""
+            <p><font face="serif">Historical text</font>
+            <center>Centered hymn line</center>
+            H<sub>2</sub>O and 10<sup>th</sup> Psalm.</p>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("Historical text", result);
+        Assert.Contains("Centered hymn line", result);
+        Assert.Contains("<sub>2</sub>", result);
+        Assert.Contains("<sup>th</sup>", result);
+    }
+
+    [Fact]
+    public void Convert_BrBasedHymn_PreservesLineBreaks()
+    {
+        var doc = ParseHtml("""
+            <blockquote>
+              Lead me gently,<br>
+              Along the way.<br>
+              Keep my steps steady.
+            </blockquote>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("> Lead me gently,", result);
+        Assert.Contains("> Along the way.", result);
+        Assert.Contains("> Keep my steps steady.", result);
+    }
+
+    [Fact]
+    public void Convert_DoesNotPreserveJavascriptLinks()
+    {
+        var doc = ParseHtml("""
+            <p>
+              <a href="javascript:alert('x')">Unsafe text</a>
+              <a href=" java&#x0A;script:alert('x')">Obfuscated text</a>
+              <a href="/safe">Safe text</a>
+            </p>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("Unsafe text", result);
+        Assert.Contains("Obfuscated text", result);
+        Assert.Contains("[Safe text](/safe)", result);
+        Assert.DoesNotContain("javascript:", result);
+        Assert.DoesNotContain("script:", result);
     }
 
     #endregion

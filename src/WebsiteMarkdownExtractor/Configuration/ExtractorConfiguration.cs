@@ -25,10 +25,15 @@ public sealed class ExtractorDefaults
     public bool StableSuffixFallback { get; set; } = true;
     public bool PreserveLinks { get; set; } = true;
     public bool PreserveImages { get; set; } = true;
+    public string MissingImageAction { get; set; } = "preserve";
     public bool PreserveTables { get; set; } = true;
     public string LowConfidenceAction { get; set; } = "review";
     public int MinimumContentCharacters { get; set; } = 200;
     public double MaximumLinkDensity { get; set; } = 0.60;
+    public string LanguageFilter { get; set; } = "preserve";
+    public double NearDuplicateThreshold { get; set; } = 0.92;
+    public string OutputQualityMode { get; set; } = "balanced";
+    public int MaximumConcurrency { get; set; } = 4;
 }
 
 public sealed class EncodingFallbackConfiguration

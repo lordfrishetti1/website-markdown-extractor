@@ -33,6 +33,13 @@ public sealed class HtmlCleanupService
         "textarea"
     };
 
+    private readonly List<HtmlSanitizationDecision> _decisions = new();
+    private int _removedElementCount;
+    private int _removedAttributeCount;
+    private int _removedUnsafeUrlCount;
+    private int _preservedFallbackTextCount;
+    public HtmlSanitizationResult? LastSanitization { get; private set; }
+
     /// <summary>
     /// Cleans the HTML document by removing scripts, styles, and confirmed interface elements.
     /// </summary>
@@ -41,14 +48,298 @@ public sealed class HtmlCleanupService
     public IHtmlDocument Clean(IHtmlDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
+        var result = Sanitize(document);
+        return result.Document;
+    }
 
-        RemoveScriptLikeElements(document);
+    public (IHtmlDocument Document, HtmlSanitizationResult Sanitization) Sanitize(IHtmlDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        _decisions.Clear();
+        _removedElementCount = 0;
+        _removedAttributeCount = 0;
+        _removedUnsafeUrlCount = 0;
+        _preservedFallbackTextCount = 0;
+
+        RemoveActiveElements(document);
+        RemoveUnsafeAttributes(document);
         RemoveInterfaceElements(document);
         RemoveHiddenElements(document);
+        NormalizeStructureAndEntities(document);
         NormalizeWhitespace(document);
         RemoveEmptyElements(document);
 
-        return document;
+        LastSanitization = new HtmlSanitizationResult
+        {
+            RemovedElementCount = _removedElementCount,
+            RemovedAttributeCount = _removedAttributeCount,
+            RemovedUnsafeUrlCount = _removedUnsafeUrlCount,
+            PreservedFallbackTextCount = _preservedFallbackTextCount,
+            Decisions = _decisions.AsReadOnly()
+        };
+        return (document, LastSanitization);
+    }
+
+    private static void NormalizeStructureAndEntities(IHtmlDocument document)
+    {
+        foreach (var textNode in document.DocumentElement?
+                     .ChildNodes
+                     .Where(node => node.NodeType == NodeType.Text)
+                     .ToArray() ?? Array.Empty<INode>())
+        {
+            textNode.TextContent = (textNode.TextContent ?? string.Empty)
+                .Replace('\u00A0', ' ')
+                .Replace('\u202F', ' ');
+        }
+
+        foreach (var textNode in document.QuerySelectorAll("*")
+                     .SelectMany(element => element.ChildNodes)
+                     .Where(node => node.NodeType == NodeType.Text)
+                     .ToArray())
+        {
+            var value = textNode.TextContent ?? string.Empty;
+            value = value.Replace('\u00A0', ' ').Replace('\u202F', ' ');
+            textNode.TextContent = value;
+        }
+
+        MergeAdjacentTextNodes(document.DocumentElement);
+    }
+
+    private static void MergeAdjacentTextNodes(INode? node)
+    {
+        if (node is null)
+        {
+            return;
+        }
+
+        var children = node.ChildNodes.ToList();
+        for (var index = 1; index < children.Count;)
+        {
+            var previous = children[index - 1];
+            var current = children[index];
+            if (previous.NodeType == NodeType.Text && current.NodeType == NodeType.Text)
+            {
+                previous.TextContent = (previous.TextContent ?? string.Empty) +
+                                       (current.TextContent ?? string.Empty);
+                node.RemoveChild(current);
+                children.RemoveAt(index);
+            }
+            else
+            {
+                index++;
+            }
+        }
+
+        foreach (var child in node.ChildNodes.ToList())
+        {
+            MergeAdjacentTextNodes(child);
+        }
+    }
+
+    private void RemoveActiveElements(IHtmlDocument document)
+    {
+        var activeElements = document.QuerySelectorAll(
+                "script, style, noscript, iframe, frame, object, embed, applet, meta[http-equiv]")
+            .ToArray();
+
+        foreach (var element in activeElements)
+        {
+            var tagName = element.TagName.ToUpperInvariant();
+            var isRefresh = tagName == "META" &&
+                string.Equals(
+                    element.GetAttribute("http-equiv")?.Trim(),
+                    "refresh",
+                    StringComparison.OrdinalIgnoreCase);
+            if (tagName == "META" && !isRefresh)
+            {
+                continue;
+            }
+            if (tagName is "SCRIPT" or "STYLE")
+            {
+                RemoveElement(element, "active-content", "removed-executable-element",
+                    $"Removed <{tagName.ToLowerInvariant()}> executable or style content.");
+                continue;
+            }
+            if (tagName is "NOSCRIPT" or "IFRAME" or "FRAME" or "OBJECT" or "APPLET")
+            {
+                PreserveFallbackText(document, element);
+            }
+
+            RemoveElement(
+                element,
+                "active-content",
+                tagName == "META" ? "removed-meta-refresh" : "removed-dynamic-widget",
+                tagName == "META"
+                    ? "Removed a META refresh redirect."
+                    : $"Removed <{tagName.ToLowerInvariant()}> active or dynamic content.");
+        }
+
+        foreach (var image in document.QuerySelectorAll("img").ToArray())
+        {
+            if (!IsTrackingPixel(image))
+            {
+                continue;
+            }
+
+            RemoveElement(
+                image,
+                "tracking-content",
+                "removed-tracking-pixel",
+                "Removed a one-pixel tracking image.");
+        }
+    }
+
+    private void RemoveUnsafeAttributes(IHtmlDocument document)
+    {
+        foreach (var element in document.QuerySelectorAll("*").ToArray())
+        {
+            foreach (var attribute in element.Attributes.ToArray())
+            {
+                var name = attribute.Name;
+                var value = attribute.Value ?? string.Empty;
+                var isEventHandler = name.StartsWith("on", StringComparison.OrdinalIgnoreCase);
+                var isUnsafeUrl = IsUrlAttribute(name) && IsUnsafeUrl(value);
+                var isUnsafeStyle =
+                    name.Equals("style", StringComparison.OrdinalIgnoreCase) &&
+                    IsUnsafeStyle(value);
+
+                if (!isEventHandler && !isUnsafeUrl && !isUnsafeStyle)
+                {
+                    continue;
+                }
+
+                element.RemoveAttribute(name);
+                _removedAttributeCount++;
+
+                if (isUnsafeUrl)
+                {
+                    _removedUnsafeUrlCount++;
+                    AddDecision(
+                        "unsafe-url",
+                        "removed-unsafe-url",
+                        $"Removed unsafe URL or active reference from the '{name}' attribute.");
+                }
+                else
+                {
+                    AddDecision(
+                        isEventHandler ? "inline-event" : "unsafe-style",
+                        isEventHandler ? "removed-event-handler" : "removed-unsafe-style",
+                        $"Removed unsafe '{name}' content.");
+                }
+            }
+        }
+    }
+
+    private void PreserveFallbackText(IHtmlDocument document, IElement element)
+    {
+        var text = System.Text.RegularExpressions.Regex.Replace(
+            element.TextContent ?? string.Empty,
+            @"\s+",
+            " ").Trim();
+        if (text.Length < 3)
+        {
+            return;
+        }
+
+        var parent = element.Parent;
+        if (parent is null)
+        {
+            return;
+        }
+        parent.InsertBefore(document.CreateTextNode(text), element);
+        _preservedFallbackTextCount++;
+        AddDecision(
+            "fallback-content",
+            "preserved-visible-fallback-text",
+            $"Preserved {text.Length} characters of visible fallback text associated with a removed <{element.TagName.ToLowerInvariant()}> element.");
+    }
+
+    private void RemoveElement(
+        IElement element,
+        string category,
+        string signal,
+        string description)
+    {
+        if (element.Parent is null)
+        {
+            return;
+        }
+        element.Parent.RemoveChild(element);
+        _removedElementCount++;
+        AddDecision(category, signal, description);
+    }
+
+    private void AddDecision(string category, string signal, string description)
+    {
+        if (!_decisions.Any(decision =>
+            decision.Category == category &&
+            decision.Signal == signal &&
+            decision.Description == description))
+        {
+            _decisions.Add(new HtmlSanitizationDecision(category, signal, description));
+        }
+    }
+
+    private static bool IsUrlAttribute(string name)
+    {
+        return name.Equals("href", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("src", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("action", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("formaction", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("poster", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("cite", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("longdesc", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("background", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("xlink:href", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("data", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsUnsafeUrl(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+        var normalized = new string(value
+            .Where(character => !char.IsControl(character) && !char.IsWhiteSpace(character))
+            .ToArray())
+            .ToLowerInvariant();
+        return normalized.StartsWith("javascript:", StringComparison.Ordinal) ||
+               normalized.StartsWith("vbscript:", StringComparison.Ordinal) ||
+               normalized.StartsWith("data:text/html", StringComparison.Ordinal) ||
+               normalized.StartsWith("data:application/xhtml+xml", StringComparison.Ordinal);
+    }
+
+    private static bool IsUnsafeStyle(string value)
+    {
+        var normalized = value.Replace(" ", string.Empty).ToLowerInvariant();
+        return normalized.Contains("javascript:", StringComparison.Ordinal) ||
+               normalized.Contains("expression(", StringComparison.Ordinal) ||
+               normalized.Contains("-moz-binding", StringComparison.Ordinal);
+    }
+
+    private static bool IsTrackingPixel(IElement image)
+    {
+        var src = image.GetAttribute("src") ?? string.Empty;
+        if (src.Contains("tracking", StringComparison.OrdinalIgnoreCase) ||
+            src.Contains("pixel", StringComparison.OrdinalIgnoreCase) ||
+            src.Contains("beacon", StringComparison.OrdinalIgnoreCase) ||
+            src.Contains("/1x1.", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return TryDimension(image.GetAttribute("width")) == 1 &&
+               TryDimension(image.GetAttribute("height")) == 1;
+    }
+
+    private static int TryDimension(string? value)
+    {
+        if (int.TryParse(value?.Trim().TrimEnd('p', 'x'), out var result))
+        {
+            return result;
+        }
+        return -1;
     }
 
     /// <summary>

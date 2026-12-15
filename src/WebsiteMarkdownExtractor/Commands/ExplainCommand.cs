@@ -4,6 +4,8 @@ using WebsiteMarkdownExtractor.Naming;
 using WebsiteMarkdownExtractor.Reporting;
 using WebsiteMarkdownExtractor.Reruns;
 using WebsiteMarkdownExtractor.Safety;
+using WebsiteMarkdownExtractor.Markdown;
+using AngleSharp.Html.Dom;
 
 namespace WebsiteMarkdownExtractor.Commands;
 
@@ -167,6 +169,51 @@ public sealed class ExplainCommand
                 classification,
                 candidates,
                 pageConfiguration);
+            var boilerplate = new BoilerplateDetectionService().Detect(
+                templates,
+                loadedPages,
+                page,
+                classification,
+                candidates,
+                pageConfiguration);
+            var metadata = new MetadataExtractionService().Extract(
+                (IHtmlDocument)page.Document!,
+                pageConfiguration);
+            var language = new LanguageDetectionService().Detect(page.Document!);
+            var assetEvidence = Array.Empty<string>();
+            var qualityDiagnostics = new List<string>();
+            if (classification.RequiresReview)
+            {
+                qualityDiagnostics.Add("review:error-page-classification");
+            }
+            if (candidates.NeedsReview)
+            {
+                qualityDiagnostics.Add("review:content-candidate");
+            }
+            if (language.RequiresReview)
+            {
+                qualityDiagnostics.Add("review:language-detection");
+            }
+            if (boilerplate.RequiresReview)
+            {
+                qualityDiagnostics.Add("review:boilerplate-detection");
+            }
+            if (page.AbsoluteSourcePath is not null)
+            {
+                var converter = new MarkdownConverter();
+                converter.Convert(
+                    (IHtmlDocument)page.Document!,
+                    new AssetResolutionContext
+                    {
+                        SourceRoot = sourceRoot,
+                        SourceHtmlPath = page.AbsoluteSourcePath
+                    },
+                    configuration.Defaults.MissingImageAction,
+                    configuration.Defaults.PreserveImages);
+                assetEvidence = converter.AssetReferences
+                    .Select(asset => $"{asset.Status}:{asset.OriginalReference}:{asset.ResolvedReference ?? "(none)"}")
+                    .ToArray();
+            }
 
             var titleText = title.Title ?? "document";
             var filename = _filenameSanitizer.SanitizeFilename(titleText);
@@ -228,6 +275,28 @@ public sealed class ExplainCommand
                 TitleSource = title.Source.ToString(),
                 ExcludedElements = pageConfiguration.Profile.ExcludeSelectors.Value
                     .ToArray(),
+                BoilerplateDecisions = boilerplate.Decisions
+                    .Select(decision =>
+                        $"{decision.Disposition}:{decision.Confidence}:{decision.ElementPath}:{string.Join("|", decision.Evidence.Select(item => item.Signal))}")
+                    .ToArray(),
+                TableConversions = Array.Empty<string>(),
+                SanitizationDecisions = Array.Empty<string>(),
+                OutputQualityValid = true,
+                OutputQualityRequiresReview = classification.RequiresReview ||
+                                           candidates.NeedsReview ||
+                                           language.RequiresReview ||
+                                           boilerplate.RequiresReview,
+                OutputQualityDiagnostics = qualityDiagnostics,
+                Author = metadata.Author,
+                PublicationDate = metadata.PublicationDate,
+                ModificationDate = metadata.ModificationDate,
+                DetectedLanguage = language.PrimaryLanguage.ToString(),
+                MissingImages = assetEvidence
+                    .Where(item => item.StartsWith("LocalMissing:", StringComparison.Ordinal) ||
+                                   item.StartsWith("Malformed:", StringComparison.Ordinal))
+                    .Select(item => item)
+                    .ToArray(),
+                AssetReferences = assetEvidence,
                 ErrorPageEvidence = classification.Evidence
                     .Select(evidence => $"{evidence.Category}/{evidence.Signal}: {evidence.Description}")
                     .ToArray(),
@@ -462,6 +531,19 @@ public sealed class ExplainCommand
         output.WriteLine("Exclusions:");
         foreach (var excluded in explanation.ExcludedElements)
             output.WriteLine($"  - {excluded}");
+        output.WriteLine("Boilerplate decisions:");
+        foreach (var decision in explanation.BoilerplateDecisions)
+            output.WriteLine($"  - {decision}");
+        output.WriteLine($"Author: {explanation.Author ?? "(none)"}");
+        output.WriteLine($"Publication date: {explanation.PublicationDate ?? "(none)"}");
+        output.WriteLine($"Modification date: {explanation.ModificationDate ?? "(none)"}");
+        output.WriteLine($"Detected language: {explanation.DetectedLanguage ?? "(unknown)"}");
+        output.WriteLine("Missing images:");
+        foreach (var missing in explanation.MissingImages)
+            output.WriteLine($"  - {missing}");
+        output.WriteLine("Asset references:");
+        foreach (var asset in explanation.AssetReferences)
+            output.WriteLine($"  - {asset}");
         output.WriteLine("Error-page evidence:");
         foreach (var evidence in explanation.ErrorPageEvidence)
             output.WriteLine($"  - {evidence}");

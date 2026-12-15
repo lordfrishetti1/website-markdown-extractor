@@ -224,6 +224,64 @@ public sealed class BoilerplateDetectionServiceTests
     }
 
     [Fact]
+    public async Task RemovesRepeatedTableNavigationButPreservesArticleTableText()
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/one.html", TableLayoutPage("First"));
+        fixture.WriteSource("church.org/two.html", TableLayoutPage("Second"));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
+        var selection = SelectContent(page.Document!);
+
+        var result = _detector.Detect(
+            templates,
+            pages,
+            page,
+            Classify(page, selection),
+            selection);
+
+        Assert.Contains(result.ExcludedElements, element =>
+            element.TagName.Equals("TABLE", StringComparison.OrdinalIgnoreCase) &&
+            element.ClassList.Contains("site-navigation"));
+        Assert.DoesNotContain(result.ExcludedElements, element =>
+            element.ClassList.Contains("article-table") ||
+            element.TextContent.Contains("historical article text", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(result.Decisions, decision =>
+            decision.Element.ClassList.Contains("article-table") &&
+            decision.Disposition == BoilerplateDisposition.Preserve);
+    }
+
+    [Fact]
+    public async Task RemovesCommentFormAndTrackingFurnitureWithoutRemovingCitations()
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/one.html", InterfaceAndCitationPage("First"));
+        fixture.WriteSource("church.org/two.html", InterfaceAndCitationPage("Second"));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
+        var selection = SelectContent(page.Document!);
+
+        var result = _detector.Detect(
+            templates,
+            pages,
+            page,
+            Classify(page, selection),
+            selection);
+
+        Assert.Contains(result.ExcludedElements, element =>
+            element.TagName.Equals("FORM", StringComparison.OrdinalIgnoreCase) ||
+            element.ClassList.Contains("comment-form"));
+        Assert.DoesNotContain(result.ExcludedElements, element =>
+            element.TagName.Equals("CITE", StringComparison.OrdinalIgnoreCase) ||
+            element.TextContent.Contains("Historical source", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(result.Decisions, decision =>
+            decision.Element.TagName.Equals("CITE", StringComparison.OrdinalIgnoreCase) &&
+            decision.Disposition == BoilerplateDisposition.Preserve);
+    }
+
+    [Fact]
     public async Task RepeatedDocumentNoteInFooterIsNotExcludedBasedOnLocationAndRecurrenceAlone()
     {
         const string note = "A private family recollection written in 1899 and preserved with this document.";
@@ -352,6 +410,43 @@ public sealed class BoilerplateDetectionServiceTests
           <body>
             <main><article><h1>{{title}}</h1><p>{{LongProse}}</p></article></main>
             <footer class="page-note">{{note}}</footer>
+          </body>
+        </html>
+        """;
+
+    private static string TableLayoutPage(string title) => $$"""
+        <!doctype html>
+        <html>
+          <body>
+            <table class="site-navigation">
+              <tr><td><a href="/home">Home</a></td><td><a href="/about">About</a></td></tr>
+              <tr><td><a href="/contact">Contact</a></td><td><a href="/history">History</a></td></tr>
+            </table>
+            <main role="main"><article class="article-content">
+              <table class="article-table">
+                <tr><td>
+                  <h1>{{title}}</h1>
+                  <p>This historical article text remains meaningful and must be preserved.</p>
+                  <p>{{LongProse}}</p>
+                </td></tr>
+              </table>
+            </article></main>
+          </body>
+        </html>
+        """;
+
+    private static string InterfaceAndCitationPage(string title) => $$"""
+        <!doctype html>
+        <html>
+          <body>
+            <header class="site-header"><nav><a href="/">Home</a><a href="/archive">Archive</a></nav></header>
+            <main><article>
+              <h1>{{title}}</h1>
+              <p>{{LongProse}}</p>
+              <p><cite>Historical source: The local archive, volume two.</cite></p>
+            </article></main>
+            <form class="comment-form"><input name="comment"><button>Post a comment</button></form>
+            <footer class="site-footer">Copyright 2026 Example Archive.</footer>
           </body>
         </html>
         """;

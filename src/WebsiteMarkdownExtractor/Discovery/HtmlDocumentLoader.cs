@@ -33,7 +33,7 @@ public sealed class HtmlDocumentLoader
                 $"Could not load HTML file: {reason}",
                 IsError: true,
                 RequiresReview: true));
-            return Failure(file.SourceRelativePath, diagnostics);
+            return Failure(file.SourceRelativePath, diagnostics, file.AbsolutePath);
         }
 
         byte[] bytes;
@@ -48,7 +48,7 @@ public sealed class HtmlDocumentLoader
                 $"Could not read HTML file: {exception.Message}",
                 IsError: true,
                 RequiresReview: true));
-            return Failure(file.SourceRelativePath, diagnostics);
+            return Failure(file.SourceRelativePath, diagnostics, file.AbsolutePath);
         }
 
         var byteOrderMark = DetectByteOrderMark(bytes);
@@ -105,7 +105,7 @@ public sealed class HtmlDocumentLoader
                     $"The HTML parser reported unsupported encoding '{actualEncodingName}'.",
                     IsError: true,
                     RequiresReview: true));
-                return Failure(file.SourceRelativePath, diagnostics);
+                return Failure(file.SourceRelativePath, diagnostics, file.AbsolutePath);
             }
 
             var text = document.Source.Text;
@@ -132,7 +132,8 @@ public sealed class HtmlDocumentLoader
                     usedFallback,
                     declaredEncoding),
                 replacementCount,
-                diagnostics);
+                diagnostics,
+                file.AbsolutePath);
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
@@ -141,7 +142,7 @@ public sealed class HtmlDocumentLoader
                 $"Could not parse HTML using the detected encoding: {exception.Message}",
                 IsError: true,
                 RequiresReview: true));
-            return Failure(file.SourceRelativePath, diagnostics);
+            return Failure(file.SourceRelativePath, diagnostics, file.AbsolutePath);
         }
     }
 
@@ -321,12 +322,14 @@ public sealed class HtmlDocumentLoader
 
     private static HtmlDocumentLoadResult Failure(
         string sourceRelativePath,
-        IReadOnlyList<HtmlDecodingDiagnostic> diagnostics) =>
+        IReadOnlyList<HtmlDecodingDiagnostic> diagnostics,
+        string? absoluteSourcePath = null) =>
         new(
             sourceRelativePath,
             htmlText: null,
             document: null,
             encodingEvidence: null,
             replacementCharacterCount: 0,
-            diagnostics);
+            diagnostics,
+            absoluteSourcePath);
 }
