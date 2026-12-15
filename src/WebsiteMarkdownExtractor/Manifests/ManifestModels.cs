@@ -74,6 +74,18 @@ public sealed class PerSiteManifestPageEntry
     /// <summary>Extraction method used when no CSS selector is the defining source.</summary>
     public string? ExtractionMethod { get; set; }
 
+    /// <summary>Meaningful readable character count from the selected content.</summary>
+    public int MeaningfulCharacterCount { get; set; }
+
+    /// <summary>Meaningful readable word count from the selected content.</summary>
+    public int MeaningfulWordCount { get; set; }
+
+    /// <summary>Link density for the selected content.</summary>
+    public double? LinkDensity { get; set; }
+
+    /// <summary>Error or non-content classification status.</summary>
+    public string? ErrorPageStatus { get; set; }
+
     /// <summary>Extraction confidence (0.0 to 1.0).</summary>
     public double? ExtractionConfidence { get; set; }
 

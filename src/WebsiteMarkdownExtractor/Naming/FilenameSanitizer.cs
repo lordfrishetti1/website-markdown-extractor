@@ -35,6 +35,7 @@ public sealed class FilenameSanitizer
 
         // Normalize the title first (remove control characters, normalize unicode)
         string normalized = NormalizeTitle(title);
+        normalized = RemoveMarkdownExtension(normalized);
 
         // Handle empty or punctuation-only names BEFORE replacing forbidden characters
         if (string.IsNullOrWhiteSpace(normalized) || IsPunctuationOnly(normalized))
@@ -61,6 +62,37 @@ public sealed class FilenameSanitizer
         string filename = $"{sanitized}.{extension.TrimStart('.')}";
 
         return filename;
+    }
+
+    /// <summary>
+    /// Removes one trailing Markdown extension from a filename or title while preserving
+    /// a single .md extension at the report/output boundary.
+    /// </summary>
+    public static string RemoveMarkdownExtension(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return value;
+
+        var trimmed = value.Trim();
+        while (trimmed.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        {
+            trimmed = trimmed[..^3].TrimEnd('.', ' ');
+        }
+        return trimmed;
+    }
+
+    /// <summary>
+    /// Creates exactly one .md filename from a base name or existing Markdown filename.
+    /// </summary>
+    public static string EnsureMarkdownExtension(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return "document.md";
+
+        var baseName = RemoveMarkdownExtension(value);
+        return string.IsNullOrWhiteSpace(baseName)
+            ? "document.md"
+            : baseName + ".md";
     }
 
     /// <summary>

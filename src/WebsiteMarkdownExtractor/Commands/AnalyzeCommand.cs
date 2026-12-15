@@ -85,6 +85,13 @@ public sealed class AnalyzeCommand
             standardOutput.WriteLine("Analyze mode");
             standardOutput.WriteLine($"Source root: {sourceRoot}");
             standardOutput.WriteLine($"Websites discovered: {collection.Websites.Count}");
+            foreach (var diagnostic in collection.Diagnostics)
+            {
+                standardOutput.WriteLine(
+                    diagnostic.IsError
+                        ? $"Error: {diagnostic.Message}"
+                        : $"Discovery: {diagnostic.Message}");
+            }
 
             if (collection.Websites.Count == 0)
             {

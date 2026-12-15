@@ -55,7 +55,24 @@ public sealed class WebsiteDiscoveryService
             automaticCandidates,
             diagnostics);
         ResolveOverlappingBoundaries(candidates);
-        ResolveOutputMappings(candidates, diagnostics);
+        ResolveOutputMappings(candidates, canonicalRoot, diagnostics);
+        foreach (var candidate in candidates
+                     .OrderBy(candidate => candidate.PrimarySourceDirectory, StringComparer.OrdinalIgnoreCase)
+                     .ThenBy(candidate => candidate.PrimarySourceDirectory, StringComparer.Ordinal))
+        {
+            var evidence = candidate.Evidence
+                .OrderBy(item => item.Type)
+                .ThenBy(item => item.SourceRelativePath, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => item.Detail, StringComparer.Ordinal)
+                .Select(item => $"{item.Type}:{item.Detail}")
+                .ToArray();
+            diagnostics.Add(new WebsiteDiscoveryDiagnostic(
+                candidate.PrimarySourceDirectory,
+                $"Discovered website root '{candidate.PrimarySourceDirectory}' " +
+                $"with hostnames [{string.Join(", ", candidate.Hostnames.Order(StringComparer.OrdinalIgnoreCase))}] " +
+                $"and evidence [{string.Join("; ", evidence)}].",
+                IsError: false));
+        }
         if (candidates.Count == 0)
         {
             diagnostics.Add(new WebsiteDiscoveryDiagnostic(
@@ -451,7 +468,16 @@ public sealed class WebsiteDiscoveryService
             }
 
             var commonDirectory = FindCommonDirectory(uncoveredSignals.Select(signal => signal.Page.RelativeDirectory));
-            var inferred = FindOrCreateCandidate(candidates, commonDirectory, group.Key);
+            var inferred = commonDirectory == "."
+                ? candidates.FirstOrDefault(candidate =>
+                    candidate.Configuration is null &&
+                    candidate.SourceDirectories.Count == 1 &&
+                    PathsEqual(candidate.PrimarySourceDirectory, "."))
+                : null;
+            if (inferred is null)
+            {
+                inferred = FindOrCreateCandidate(candidates, commonDirectory, group.Key);
+            }
             inferred.AddHostname(group.Key);
             foreach (var signal in uncoveredSignals)
             {
@@ -499,14 +525,9 @@ public sealed class WebsiteDiscoveryService
             }
 
             var commonDirectory = FindCommonDirectory(signals.Select(signal => signal.Page.RelativeDirectory));
-            var recurringCandidate = FindOrCreateCandidate(candidates, commonDirectory, group.Key);
-            recurringCandidate.AddHostname(group.Key);
-            foreach (var signal in signals)
+            if (commonDirectory == ".")
             {
-                recurringCandidate.Evidence.Add(new WebsiteDiscoveryEvidence(
-                    WebsiteEvidenceType.RecurringDomain,
-                    $"Host '{group.Key}' recurs in absolute links.",
-                    signal.Evidence.SourceRelativePath));
+                continue;
             }
         }
     }
@@ -529,13 +550,16 @@ public sealed class WebsiteDiscoveryService
                 string.Equals(Path.GetFileName(page.RelativePath), "index.htm", StringComparison.OrdinalIgnoreCase)).ToArray();
             if (indexPages.Length > 0)
             {
-                var candidate = FindOrCreateCandidate(candidates, node.RelativePath, null);
-                foreach (var page in indexPages)
+                if (isCollectionRoot || isTopLevel)
                 {
-                    candidate.Evidence.Add(new WebsiteDiscoveryEvidence(
-                        WebsiteEvidenceType.RootIndex,
-                        "Directory contains a root index page.",
-                        page.RelativePath));
+                    var candidate = FindOrCreateCandidate(candidates, node.RelativePath, null);
+                    foreach (var page in indexPages)
+                    {
+                        candidate.Evidence.Add(new WebsiteDiscoveryEvidence(
+                            WebsiteEvidenceType.RootIndex,
+                            "Directory contains a root index page.",
+                            page.RelativePath));
+                    }
                 }
             }
             else if (isCollectionRoot || isTopLevel)
@@ -783,11 +807,21 @@ public sealed class WebsiteDiscoveryService
 
     private static void ResolveOutputMappings(
         IReadOnlyList<WebsiteCandidate> candidates,
+        string sourceRoot,
         ICollection<WebsiteDiscoveryDiagnostic> diagnostics)
     {
         foreach (var candidate in candidates)
         {
             candidate.PrepareNames();
+            if (PathsEqual(candidate.PrimarySourceDirectory, "."))
+            {
+                var rootName = Path.GetFileName(Path.TrimEndingDirectorySeparator(sourceRoot));
+                if (!string.IsNullOrWhiteSpace(rootName) &&
+                    ConfigurationValidator.ValidateOutputDirectoryName(rootName) is null)
+                {
+                    candidate.OutputDirectoryName = rootName;
+                }
+            }
             if (candidate.ConfiguredOutputName is not null)
             {
                 continue;
@@ -1090,6 +1124,9 @@ public sealed class WebsiteDiscoveryService
                        (PrimarySourceDirectory == "." ? PrimaryHostname ?? OutputDirectoryName! : GetDirectoryName(PrimarySourceDirectory));
             var confidence = CalculateConfidence(Evidence);
             var independentSignalTypes = Evidence.Select(item => item.Type).Distinct().Count();
+            var establishedCollectionRoot = PrimarySourceDirectory == "." &&
+                                            !IsAmbiguous &&
+                                            Evidence.Any(item => item.Type == WebsiteEvidenceType.RootIndex);
             return new DiscoveredWebsite(
                 name,
                 Hostnames.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
@@ -1097,7 +1134,9 @@ public sealed class WebsiteDiscoveryService
                 OutputDirectoryName!,
                 Configuration?.Output?.Mode ?? defaults.OutputMode,
                 confidence,
-                Configuration is null && (confidence < 0.75 || IsAmbiguous || independentSignalTypes < 2),
+                Configuration is null &&
+                !establishedCollectionRoot &&
+                (confidence < 0.75 || IsAmbiguous || independentSignalTypes < 2),
                 IsAmbiguous,
                 Configuration?.Name,
                 Evidence.OrderBy(item => item.Type)

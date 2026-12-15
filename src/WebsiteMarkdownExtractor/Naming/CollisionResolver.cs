@@ -35,6 +35,15 @@ public class CollisionResolver
     public void ResolveCollisionGroup(CollisionGroup group)
     {
         var entries = group.Entries.ToList();
+        foreach (var entry in entries)
+        {
+            entry.SanitizedBaseName = FilenameSanitizer.RemoveMarkdownExtension(entry.SanitizedBaseName);
+            if (!string.IsNullOrWhiteSpace(entry.EstablishedBaseName))
+            {
+                entry.EstablishedBaseName =
+                    FilenameSanitizer.RemoveMarkdownExtension(entry.EstablishedBaseName);
+            }
+        }
 
         // Sort entries deterministically: by source site, then by source HTML path
         // This ensures consistent processing order regardless of initial order
@@ -51,7 +60,7 @@ public class CollisionResolver
         {
             if (!string.IsNullOrEmpty(entry.EstablishedBaseName))
             {
-                entry.FinalBaseName = entry.EstablishedBaseName;
+                entry.FinalBaseName = FilenameSanitizer.RemoveMarkdownExtension(entry.EstablishedBaseName);
                 entry.ResolutionMethod = CollisionResolutionMethod.EstablishedName;
                 claimedNames.Add(entry.EstablishedBaseName);
                 // Also claim the sanitized base name so other entries know this entry is "taken"
@@ -133,7 +142,11 @@ public class CollisionResolver
             !sourceFilename.Equals(entry.SanitizedBaseName, StringComparison.Ordinal) &&
             !pathComponents.Any(c => c.Component.Equals(sourceFilename, StringComparison.Ordinal)))
         {
-            var withSourceFilename = $"{entry.SanitizedBaseName} - {_sanitizer.SanitizeFilename(sourceFilename)}";
+            var sourceBaseName = FilenameSanitizer.RemoveMarkdownExtension(
+                _sanitizer.SanitizeFilename(sourceFilename));
+            var withSourceFilename =
+                FilenameSanitizer.RemoveMarkdownExtension(
+                    $"{entry.SanitizedBaseName} - {sourceBaseName}");
             if (!claimedNames.Contains(withSourceFilename))
             {
                 entry.ResolutionMethod = CollisionResolutionMethod.SourceFilename;
@@ -144,7 +157,8 @@ public class CollisionResolver
 
         // Step 6: Final fallback - append deterministic suffix from source identity
         var suffix = _detector.ComputeDeterministicSuffix(entry.SourceSite, entry.SourceHtml);
-        var suffixedName = $"{entry.SanitizedBaseName} - {suffix}";
+        var suffixedName = FilenameSanitizer.RemoveMarkdownExtension(
+            $"{entry.SanitizedBaseName} - {suffix}");
         
         entry.ResolutionMethod = CollisionResolutionMethod.DeterministicSuffix;
         entry.DeterministicSuffix = suffix;
@@ -172,7 +186,8 @@ public class CollisionResolver
         var combined = string.Join(" - ", parts);
 
         // Sanitize the combined name to ensure it's still valid
-        return _sanitizer.SanitizeFilename(combined);
+        return FilenameSanitizer.RemoveMarkdownExtension(
+            _sanitizer.SanitizeFilename(combined));
     }
 
     /// <summary>

@@ -53,7 +53,7 @@ public class NamingPlanner
                 if (establishedNames.TryGetValue(entry.SourceHtml, out var established))
                 {
                     entry.HasEstablishedName = true;
-                    entry.EstablishedBaseName = established;
+                    entry.EstablishedBaseName = FilenameSanitizer.RemoveMarkdownExtension(established);
                 }
             }
         }
@@ -101,6 +101,20 @@ public class NamingPlanner
                 entry.DeterministicSuffix = suffix;
                 entry.UsedDisambiguationComponents = new[] { $"suffix:{suffix}" }.ToList().AsReadOnly();
                 claimedNames.Add(entry.FinalBaseName);
+            }
+        }
+
+        foreach (var entry in sortedEntries)
+        {
+            if (!string.IsNullOrWhiteSpace(entry.EstablishedBaseName))
+            {
+                entry.EstablishedBaseName =
+                    FilenameSanitizer.RemoveMarkdownExtension(entry.EstablishedBaseName);
+            }
+            if (!string.IsNullOrWhiteSpace(entry.FinalBaseName))
+            {
+                entry.FinalBaseName =
+                    FilenameSanitizer.RemoveMarkdownExtension(entry.FinalBaseName);
             }
         }
 

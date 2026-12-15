@@ -712,3 +712,118 @@ Milestone 30 acceptance is satisfied with a documented operational blocker: arch
 - No full extraction was run, and no archived source files were modified, moved, renamed, or deleted.
 
 Every implementable acceptance criterion has automated or final-build evidence. The only remaining operational item is real-archive analysis/dry-run, which requires an actual source archive and should remain blocked until controlled operational authorization is provided. No milestone remains after Milestone 31.
+
+## Post-M31 overlapping-boundary bug fix
+
+**Status**: COMPLETE
+
+- Fixed false independent websites created from recurring external-link hosts at a flat collection root.
+- Nested `index.html` pages are no longer treated as websites unless the directory/URL evidence establishes a legitimate boundary.
+- Collection-root candidates use the source root directory name as the output directory (for example, `churchofchrist`).
+- Added discovery diagnostics for every candidate root and evidence set.
+- Added synthetic regressions for flat roots, ordinary nested content directories, and legitimate nested hostname directories.
+- Release build succeeded with 0 errors.
+- Discovery-focused tests passed 13/13.
+- Full suite passed 461/461 tests.
+- Read-only reproduction of `L:\999 - Websites\CoC\churchofchrist` discovered 1 website at root `.`, mapped to `churchofchrist`, found 169 HTML files, and reported no overlap.
+- No extraction was performed and no archive content was modified.
+
+## Post-M31 automatic content-selection correction
+
+**Status**: COMPLETE
+
+- Improved automatic candidate scoring with substantive prose-block, text-block-density, structural text-density, and historical-prose-BODY evidence.
+- Qualified nested content containers now remain preferred over their broader BODY ancestor where a specific DIV/ARTICLE-like container is independently supported.
+- Low-confidence review action no longer vetoes a positively selected historical content candidate; true candidate ambiguity and inconclusive error classification remain review.
+- Collection-root identity is established from the collection root index and no longer treated as ambiguous merely from legacy external recurring links.
+- Added historical plain-P, table/TD, non-semantic DIV, and navigation-only regressions.
+- Release build succeeded with 0 errors.
+- Full suite passed 468/468 tests.
+- Final read-only churchofchrist dry-run:
+  - 169 pages total.
+  - 165 ready for extraction.
+  - 4 needs review.
+  - 0 rejected.
+  - 163 medium-confidence and 2 high-confidence pages.
+  - 165 pages had a generic-fallback or selected extraction method.
+  - The remaining review pages were `articles.htm`, `biblestudylessons.htm`, `chat.htm`, and `sermons.htm`.
+  - 0 filenames ended in `.md.md`.
+  - 0 converted Markdown files existed outside `.extractor`.
+- No archived HTML or full Markdown extraction was performed.
+
+## Post-M31 extraction-review enforcement and reporting fix
+
+**Status**: COMPLETE
+
+- Extract mode now recalculates the same candidate/error classification used for dry-run and stops before conversion when a page is rejected or requires review.
+- `lowConfidenceAction: review` preserves and reports uncertain pages, `skip` skips them, and `extract` permits explicitly configured low-confidence continuation.
+- Rejected and review pages are no longer silently converted.
+- Extraction reports now derive meaningful character count, word count, link density, confidence, template ID, extraction method, title source, matched profile, and error status from actual extraction analysis.
+- Success entries retain source/output fingerprints and collision/naming metadata.
+- Added synthetic extraction regressions for review/rejection enforcement and populated conversion-report diagnostics.
+- Release build succeeded with 0 errors.
+- Full suite passed 469/469 tests.
+- Final read-only dry-run against the churchofchrist archive matched dry-run state: 165 ready, 4 needs review, and 0 rejected.
+- Source HTML hashes and existing `D:\Extracted Markdown\churchofchrist` Markdown hashes remained unchanged.
+- No full extraction was performed.
+
+## Post-M31 dry-run filename and diagnostics fix
+
+**Status**: COMPLETE
+
+- Added centralized Markdown extension normalization for sanitized names, established mappings, collision resolution, dry-run filenames, and missing-manifest filenames.
+- Collision and meaningful-path resolution now retain deterministic base names and emit exactly one `.md` extension.
+- Dry-run now performs per-page candidate selection, error classification, title/template analysis, meaningful text counts, confidence, content method/selector, and review/rejection status.
+- Added synthetic regressions for titles already containing `.md`, deterministic collision names, and dry-run JSON/CSV diagnostic fields.
+- Release build succeeded with 0 errors.
+- Relevant filename/dry-run regressions passed 78/78.
+- Complete suite passed 465/465 tests.
+- Real dry-run against `L:\999 - Websites\CoC\churchofchrist` analyzed 169 HTML files:
+  - 169 pages reported meaningful character and word counts.
+  - 169 pages reported extraction confidence and error-page status.
+  - 163 pages reported template IDs.
+  - 169 pages reported `NEEDS-REVIEW`.
+  - 0 filenames ended in `.md.md`.
+  - 0 converted Markdown files existed outside `.extractor`.
+- No source HTML or archive content was modified, and no extraction was performed.
+
+## Post-M31 shared disposition regression fix
+
+**Status**: COMPLETE
+
+- Added `PageDispositionDecisionService` as the shared Ready/NeedsReview/Rejected decision mechanism used by dry-run and extract.
+- Root cause: extract treated every `classification.RequiresReview` as review, including low-confidence `Content/Low` pages that had a selected candidate. Dry-run instead retained low-confidence selected candidates as ready.
+- Rejected pages remain rejected; navigation-only and clearly non-content pages are not converted.
+- Candidate ambiguity, unknown classification, and insufficient/no-candidate pages remain reviewable.
+- `lowConfidenceAction` remains `review` and no confidence threshold was globally lowered.
+- Added explicit Content/Low and Content/Medium, navigation-only, login/chat, short-content, and generic-fallback regressions.
+- Release build succeeded with 0 errors.
+- Shared-disposition and command regressions passed 19/19.
+- Complete suite passed 475/475 tests.
+- Disposable-output churchofchrist dry-run produced 169 pages:
+  - 165 ready.
+  - 4 needs review.
+  - 0 rejected.
+  - Remaining review pages: `articles.htm`, `biblestudylessons.htm`, `chat.htm`, and `sermons.htm`.
+- Existing production Markdown and manifests were not overwritten; no full extraction was performed.
+
+## Final disposable dry-run/extract verification
+
+**Status**: COMPLETE
+
+- Added synthetic per-page dry-run/extract disposition agreement and second-extraction stability coverage.
+- Complete suite passed 476/476 tests.
+- Disposable churchofchrist dry-run and extract:
+  - Dry-run ready: 165.
+  - Extract converted: 165.
+  - Needs review: 4.
+  - Rejected: 0.
+  - Per-page mismatches: 0.
+  - Markdown files produced: 165.
+  - Unique Markdown files: 165.
+  - `.md.md` filenames: 0.
+  - Review-page Markdown: 0.
+  - Second extraction Markdown count: 165.
+  - Second extraction hashes unchanged: true.
+  - Second extraction timestamps unchanged: true.
+- Production Markdown, production manifests, and source HTML hashes remained unchanged.

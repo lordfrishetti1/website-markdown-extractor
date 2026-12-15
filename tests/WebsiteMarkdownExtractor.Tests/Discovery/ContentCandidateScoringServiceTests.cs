@@ -243,6 +243,75 @@ public sealed class ContentCandidateScoringServiceTests
     }
 
     [Fact]
+    public void HistoricalBodyLayoutWithPlainParagraphsIsAutomaticallySelected()
+    {
+        var document = Parse($"""
+            <html><body background="paper.gif" bgcolor="#FFFFFF">
+              <p align="center"><font size="4"><strong>Historical Sermon Title</strong></font></p>
+              <p><font><strong>{LongProse}</strong></font></p>
+              <p><font><strong>{LongProse}</strong></font></p>
+              <p><a href="mailto:author@example.org">author@example.org</a> |
+                 <a href="sermons.htm">Back</a></p>
+            </body></html>
+            """);
+
+        var result = _scoring.Select(document, Resolve(document));
+
+        Assert.False(result.NeedsReview);
+        Assert.Equal("BODY", Assert.Single(result.SelectedCandidates).Element.TagName);
+        Assert.True(result.Confidence > 0.40);
+        Assert.Contains(
+            Assert.Single(result.SelectedCandidates).Evidence,
+            evidence => evidence.Name == "structural-text-density");
+    }
+
+    [Fact]
+    public void HistoricalTableAndTdLayoutCanQualifyWithoutSemanticClasses()
+    {
+        var document = Parse($"""
+            <html><body>
+              <table border="0" width="80%">
+                <tr>
+                  <td width="20%"><strong>Site navigation</strong></td>
+                  <td width="80%">
+                    <h1>Historical Lesson</h1>
+                    <p>{LongProse}</p>
+                    <p>{LongProse}</p>
+                  </td>
+                </tr>
+              </table>
+            </body></html>
+            """);
+
+        var result = _scoring.Select(document, Resolve(document));
+
+        Assert.False(result.NeedsReview);
+        var selected = Assert.Single(result.SelectedCandidates);
+        Assert.True(selected.Element.TagName is "BODY" or "TABLE" or "TD");
+        Assert.True(selected.Score >= 48);
+    }
+
+    [Fact]
+    public void NavigationOnlyHistoricalLayoutRemainsUncertain()
+    {
+        var document = Parse("""
+            <html><body>
+              <table><tr><td>
+                <a href="one.htm">One</a>
+                <a href="two.htm">Two</a>
+                <a href="three.htm">Three</a>
+                <a href="four.htm">Four</a>
+              </td></tr></table>
+            </body></html>
+            """);
+
+        var result = _scoring.Select(document, Resolve(document));
+
+        Assert.True(result.NeedsReview);
+        Assert.Empty(result.SelectedCandidates);
+    }
+
+    [Fact]
     public void SingleSemanticSignalDoesNotSelectContentAndWeakPagesRequireReview()
     {
         var document = Parse("<body><main>Welcome.</main></body>");

@@ -50,7 +50,70 @@ public sealed class WebsiteDiscoveryServiceTests
     }
 
     [Fact]
-    public void TreatsACollectionRootIndexAsAProvisionalWebsiteWhenNoStrongerBoundaryExists()
+    public void FlatRootIgnoresRecurringExternalLinkHosts()
+    {
+        using var fixture = new CollectionFixture();
+        fixture.Write("index.html", """
+            <html><head><title>One local website</title></head>
+            <body>
+              <a href="https://www.external-one.example/page">External 1</a>
+              <a href="https://www.external-one.example/other">External 1 other</a>
+              <a href="https://www.external-two.example/page">External 2</a>
+              <a href="https://www.external-two.example/other">External 2 other</a>
+            </body></html>
+            """);
+
+        var result = _service.Discover(fixture.Root);
+
+        var website = Assert.Single(result.Websites);
+        Assert.Equal(".", website.SourceDirectory);
+        Assert.Empty(website.Hostnames);
+        Assert.Contains(website.Evidence, evidence =>
+            evidence.Type == WebsiteEvidenceType.RootIndex);
+        Assert.DoesNotContain(result.Websites, candidate =>
+            candidate.Hostnames.Contains("www.external-one.example") ||
+            candidate.Hostnames.Contains("www.external-two.example"));
+        Assert.Contains(result.Diagnostics, diagnostic =>
+            diagnostic.Message.Contains("Discovered website root '.'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NestedIndexFilesInOrdinaryContentDirectoriesAreNotWebsites()
+    {
+        using var fixture = new CollectionFixture();
+        fixture.Write("articles/2024/index.html", "<html><body><h1>Article index</h1></body></html>");
+        fixture.Write("articles/2024/topic.html", "<html><body><p>Article text</p></body></html>");
+
+        var result = _service.Discover(fixture.Root);
+
+        Assert.DoesNotContain(result.Websites, site =>
+            site.SourceDirectory == "articles/2024");
+        Assert.DoesNotContain(result.Websites, site =>
+            site.SourceDirectory == "articles");
+    }
+
+    [Fact]
+    public void LegitimateNestedHostnameDirectoryRemainsASeparateWebsite()
+    {
+        using var fixture = new CollectionFixture();
+        fixture.Write("archive/site-one.example/index.html",
+            "<html><head><link rel=\"canonical\" href=\"https://site-one.example/\"></head></html>");
+        fixture.Write("archive/site-two.example/index.html",
+            "<html><head><meta property=\"og:url\" content=\"https://site-two.example/\"></head></html>");
+
+        var result = _service.Discover(fixture.Root);
+
+        Assert.Contains(result.Websites, site =>
+            site.SourceDirectory == "archive/site-one.example");
+        Assert.Contains(result.Websites, site =>
+            site.SourceDirectory == "archive/site-two.example");
+        Assert.All(result.Websites.Where(site =>
+            site.SourceDirectory is "archive/site-one.example" or "archive/site-two.example"),
+            site => Assert.False(site.IsAmbiguous));
+    }
+
+    [Fact]
+    public void TreatsACollectionRootIndexAsAnEstablishedWebsiteBoundary()
     {
         using var fixture = new CollectionFixture();
         fixture.Write("index.html", "<html><body><h1>Archive home</h1></body></html>");
@@ -60,8 +123,11 @@ public sealed class WebsiteDiscoveryServiceTests
 
         Assert.Equal(".", website.SourceDirectory);
         Assert.Contains(website.Evidence, evidence => evidence.Type == WebsiteEvidenceType.RootIndex);
-        Assert.True(website.IsProvisional);
+        Assert.False(website.IsProvisional);
         Assert.InRange(website.Confidence, 0, 1);
+        Assert.Equal(
+            Path.GetFileName(Path.TrimEndingDirectorySeparator(fixture.Root)),
+            website.OutputDirectoryName);
     }
 
     [Fact]

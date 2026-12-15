@@ -458,4 +458,23 @@ public class FilenameSanitizerTests
     }
 
     #endregion
+
+    [Fact]
+    public void SanitizeFilename_TitleAlreadyEndingInMdProducesExactlyOneExtension()
+    {
+        var result = _sanitizer.SanitizeFilename("HANDLING DEBT - 032700-a.md");
+
+        Assert.EndsWith(".md", result, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".md.md", result, StringComparison.OrdinalIgnoreCase);
+        Assert.True(FilenameSanitizer.IsSafeFilename(result));
+    }
+
+    [Fact]
+    public void EnsureMarkdownExtension_NormalizesBaseAndExistingExtension()
+    {
+        Assert.Equal("Page.md", FilenameSanitizer.EnsureMarkdownExtension("Page"));
+        Assert.Equal("Page.md", FilenameSanitizer.EnsureMarkdownExtension("Page.md"));
+        Assert.Equal("Page.md", FilenameSanitizer.EnsureMarkdownExtension("Page.MD"));
+        Assert.Equal("document.md", FilenameSanitizer.EnsureMarkdownExtension(" "));
+    }
 }

@@ -329,6 +329,50 @@ public sealed class ContentCandidateScoringService
             Add("substantive-table", "Candidate contains a multi-row table with substantive cells.", 4, "document-structure");
         }
 
+        var substantiveTextBlocks = element.QuerySelectorAll("p, td, th, blockquote")
+            .Count(block =>
+                HtmlTextUtilities.GetVisibleText(block).Length >= 40);
+        if (substantiveTextBlocks >= 2)
+        {
+            Add("multiple-text-blocks", "Candidate contains multiple substantial prose or table-text blocks.", 9, "text-block-density");
+        }
+        else if (substantiveTextBlocks == 1)
+        {
+            Add("substantial-text-block", "Candidate contains a substantial prose or table-text block.", 6, "text-block-density");
+        }
+
+        if (tag is "body" or "div" or "table" or "td")
+        {
+            var markupLength = Math.Max(1, element.OuterHtml.Length);
+            var textDensity = textLength / (double)markupLength;
+            if (textLength >= 120 && textDensity >= 0.25)
+            {
+                Add("structural-text-density",
+                    "Candidate combines substantial text with a strong text-to-markup density.",
+                    10,
+                    "text-block-density");
+            }
+        }
+
+        if (tag == "body" &&
+            textLength >= Math.Max(120, defaults.MinimumContentCharacters / 2) &&
+            linkDensity <= defaults.MaximumLinkDensity &&
+            substantiveTextBlocks >= 1)
+        {
+            Add("historical-prose-body",
+                "Candidate is a low-link-density BODY containing substantial historical prose blocks.",
+                12,
+                "text-block-density");
+        }
+
+        if (tag == "p" && textLength >= 40)
+        {
+            Add("direct-prose-block",
+                "Candidate is a substantial direct prose paragraph.",
+                7,
+                "text-block-density");
+        }
+
         if (element.QuerySelector("sup, cite, figcaption, [role='doc-footnote']") is not null)
         {
             Add("references-or-captions", "Candidate contains citation, footnote, or caption structure.", 2, "document-structure");
@@ -707,6 +751,20 @@ public sealed class ContentCandidateScoringService
         }
 
         var winner = qualified[0];
+        if (winner.Element.TagName.Equals("BODY", StringComparison.OrdinalIgnoreCase))
+        {
+            var nestedWinner = qualified
+                .Skip(1)
+                .FirstOrDefault(candidate =>
+                    winner.Element.Contains(candidate.Element) &&
+                    candidate.Element.TagName is not ("P" or "TD" or "TABLE") &&
+                    candidate.Score >= 48 &&
+                    candidate.PositiveEvidenceCategories.Count >= 2);
+            if (nestedWinner is not null)
+            {
+                winner = nestedWinner;
+            }
+        }
         var unrelatedCompetitor = qualified.Skip(1).FirstOrDefault(candidate =>
             Math.Abs(winner.Score - candidate.Score) < AmbiguousScoreMargin &&
             !winner.Element.Contains(candidate.Element) &&

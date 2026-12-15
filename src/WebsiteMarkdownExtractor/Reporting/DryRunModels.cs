@@ -10,6 +10,15 @@ public sealed class DryRunPageState
     public string? SourceFingerprintStatus { get; init; }
     public string? OutputModificationStatus { get; init; }
     public string? CollisionStatus { get; init; }
+    public int MeaningfulCharacterCount { get; init; }
+    public int MeaningfulWordCount { get; init; }
+    public double? LinkDensity { get; init; }
+    public double? Confidence { get; init; }
+    public string? TemplateId { get; init; }
+    public string? TitleSource { get; init; }
+    public string? MatchedRuleProfile { get; init; }
+    public string? ContentSelectorOrMethod { get; init; }
+    public string? ErrorPageStatus { get; init; }
     public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
 }
 

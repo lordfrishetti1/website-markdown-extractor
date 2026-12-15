@@ -38,6 +38,83 @@ public sealed class AcceptanceClosureTests
     }
 
     [Fact]
+    public async Task DryRunAndExtractAgreePerPageAndSecondExtractionDoesNotRewrite()
+    {
+        using var fixture = new AcceptanceFixture();
+
+        var dryOutput = Path.Combine(fixture.Root, "disposable-dry");
+        var extractOutput = Path.Combine(fixture.Root, "disposable-extract");
+        Assert.Equal(0, await new DryRunCommand().RunAsync(
+            new[] { "--source", fixture.SourceRoot, "--output", dryOutput, "--config", fixture.ConfigPath },
+            new StringWriter(),
+            new StringWriter()));
+        Assert.Equal(0, await new ExtractCommand().RunAsync(
+            new[] { "--source", fixture.SourceRoot, "--output", extractOutput, "--config", fixture.ConfigPath },
+            new StringWriter(),
+            new StringWriter()));
+
+        var dryJson = ParseReport(dryOutput, "church.example");
+        var extractJson = ParseReport(extractOutput, "church.example");
+        var dryPages = dryJson.GetProperty("pages").EnumerateArray()
+            .ToDictionary(page => page.GetProperty("relative_source_path").GetString()!, page => page,
+                StringComparer.OrdinalIgnoreCase);
+        var extractPages = extractJson.GetProperty("pages").EnumerateArray()
+            .ToDictionary(page => page.GetProperty("relative_source_path").GetString()!, page => page,
+                StringComparer.OrdinalIgnoreCase);
+
+        Assert.Equal(dryPages.Count, extractPages.Count);
+        foreach (var (sourcePath, dryPage) in dryPages)
+        {
+            Assert.True(extractPages.TryGetValue(sourcePath, out var extractPage));
+            Assert.Equal(
+                NormalizeDisposition(dryPage.GetProperty("status").GetString()),
+                NormalizeDisposition(extractPage.GetProperty("status").GetString()));
+        }
+
+        var markdownFiles = Directory.EnumerateFiles(
+                Path.Combine(extractOutput, "church.example"),
+                "*.md",
+                SearchOption.AllDirectories)
+            .Where(path => !path.Contains(
+                $"{Path.DirectorySeparatorChar}.extractor{Path.DirectorySeparatorChar}",
+                StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Assert.Equal(
+            dryPages.Values.Count(page =>
+                NormalizeDisposition(page.GetProperty("status").GetString()) == "ready"),
+            markdownFiles.Length);
+        Assert.All(markdownFiles, path =>
+        {
+            Assert.EndsWith(".md", path, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(".md.md", path, StringComparison.OrdinalIgnoreCase);
+        });
+        Assert.Equal(
+            markdownFiles.Length,
+            markdownFiles.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+
+        var before = markdownFiles.ToDictionary(path => path, File.ReadAllBytes,
+            StringComparer.OrdinalIgnoreCase);
+        var timestamps = markdownFiles.ToDictionary(path => path, File.GetLastWriteTimeUtc,
+            StringComparer.OrdinalIgnoreCase);
+
+        Assert.Equal(0, await new ExtractCommand().RunAsync(
+            new[] { "--source", fixture.SourceRoot, "--output", extractOutput, "--config", fixture.ConfigPath },
+            new StringWriter(),
+            new StringWriter()));
+
+        foreach (var (path, bytes) in before)
+        {
+            Assert.Equal(bytes, File.ReadAllBytes(path));
+            Assert.Equal(timestamps[path], File.GetLastWriteTimeUtc(path));
+        }
+        Assert.Equal(markdownFiles.Length,
+            Directory.EnumerateFiles(Path.Combine(extractOutput, "church.example"), "*.md", SearchOption.TopDirectoryOnly)
+                .Count(path => !path.Contains(
+                    $"{Path.DirectorySeparatorChar}.extractor{Path.DirectorySeparatorChar}",
+                    StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
     public async Task RepeatedExtractionConvergesWithoutDuplicateOrHumanEditedOutput()
     {
         using var fixture = new AcceptanceFixture();
@@ -132,6 +209,34 @@ public sealed class AcceptanceClosureTests
     {
         Assert.Equal(0, InvokeMain(new[] { "--help" }));
         Assert.Equal(0, InvokeMain(new[] { "--version" }));
+    }
+
+    private static System.Text.Json.JsonElement ParseReport(string outputRoot, string website)
+    {
+        var json = File.ReadAllText(
+            Path.Combine(outputRoot, website, ".extractor", "conversion-report.json"));
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static string NormalizeDisposition(string? status)
+    {
+        if (string.IsNullOrWhiteSpace(status))
+            return "needs-review";
+
+        if (status.Contains("needs-review", StringComparison.OrdinalIgnoreCase))
+            return "needs-review";
+        if (status.Contains("rejected", StringComparison.OrdinalIgnoreCase) ||
+            status.Contains("skipped", StringComparison.OrdinalIgnoreCase) ||
+            status.Contains("source-missing", StringComparison.OrdinalIgnoreCase))
+            return "rejected";
+        if (status.Contains("converted", StringComparison.OrdinalIgnoreCase) ||
+            status.Equals("NEW", StringComparison.OrdinalIgnoreCase) ||
+            status.Contains("source-changed", StringComparison.OrdinalIgnoreCase) ||
+            status.Contains("unchanged", StringComparison.OrdinalIgnoreCase))
+            return "ready";
+
+        return "needs-review";
     }
 
     private static int InvokeMain(string[] args)

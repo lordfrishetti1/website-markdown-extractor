@@ -184,6 +184,93 @@ public sealed class DryRunCommandTests
         var state = File.ReadAllText(Path.Combine(
             fixture.OutputRoot, ".extractor", "dry-run-state.json"));
         Assert.Contains("collision", state, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(".md.md", state, StringComparison.OrdinalIgnoreCase);
+        var conversionCsv = File.ReadAllText(Path.Combine(
+            fixture.OutputRoot,
+            "church.example",
+            ".extractor",
+            "conversion-report.csv"));
+        Assert.DoesNotContain(".md.md", conversionCsv, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task DryRunPopulatesContentAndSelectionDiagnostics()
+    {
+        using var fixture = new DryRunFixture();
+
+        var exitCode = await new DryRunCommand().RunAsync(
+            new[]
+            {
+                "--source", fixture.SourceRoot,
+                "--output", fixture.OutputRoot,
+                "--config", fixture.ConfigPath
+            },
+            new StringWriter(),
+            new StringWriter());
+
+        Assert.Equal(0, exitCode);
+        var json = File.ReadAllText(Path.Combine(
+            fixture.OutputRoot,
+            "church.example",
+            ".extractor",
+            "conversion-report.json"));
+
+        Assert.Contains("\"meaningful_character_count\"", json);
+        Assert.Contains("\"meaningful_word_count\"", json);
+        Assert.Contains("\"confidence\"", json);
+        Assert.Contains("\"content_selector_or_method\"", json);
+        Assert.Contains("\"error_page_status\"", json);
+        using var document = System.Text.Json.JsonDocument.Parse(json);
+        var pages = document.RootElement.GetProperty("pages").EnumerateArray().ToArray();
+        Assert.NotEmpty(pages);
+        Assert.Contains(pages, page =>
+            page.TryGetProperty("meaningful_character_count", out var characters) &&
+            characters.GetInt32() > 0);
+        Assert.Contains(pages, page =>
+            page.TryGetProperty("meaningful_word_count", out var words) &&
+            words.GetInt32() > 0);
+
+        var state = File.ReadAllText(Path.Combine(
+            fixture.OutputRoot, ".extractor", "dry-run-state.json"));
+        Assert.Contains("\"meaningful_character_count\"", state);
+        Assert.Contains("\"meaningful_word_count\"", state);
+    }
+
+    [Fact]
+    public async Task CollisionNamesContainExactlyOneMarkdownExtension()
+    {
+        using var fixture = new DryRunFixture();
+        var site = Path.Combine(fixture.SourceRoot, "church.example");
+        File.WriteAllText(
+            Path.Combine(site, "index.html"),
+            SyntheticPage("HANDLING DEBT - 032700-a.md", "one"));
+        File.WriteAllText(
+            Path.Combine(site, "two.html"),
+            SyntheticPage("HANDLING DEBT - 032700-a.md", "two"));
+
+        var exitCode = await new DryRunCommand().RunAsync(
+            new[]
+            {
+                "--source", fixture.SourceRoot,
+                "--output", fixture.OutputRoot,
+                "--config", fixture.ConfigPath
+            },
+            new StringWriter(),
+            new StringWriter());
+
+        Assert.Equal(0, exitCode);
+        var state = File.ReadAllText(Path.Combine(
+            fixture.OutputRoot, ".extractor", "dry-run-state.json"));
+        Assert.DoesNotContain(".md.md", state, StringComparison.OrdinalIgnoreCase);
+
+        foreach (var line in state.Split('\n'))
+        {
+            if (line.Contains("\"final_filename\"", StringComparison.Ordinal))
+            {
+                Assert.EndsWith(".md\",", line.TrimEnd(), StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain(".md.md", line, StringComparison.OrdinalIgnoreCase);
+            }
+        }
     }
 
     private static string SyntheticPage(string title, string body) => $$"""

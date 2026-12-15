@@ -1,3 +1,4 @@
+using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
 using WebsiteMarkdownExtractor.Configuration;
@@ -234,6 +235,92 @@ public sealed class ExtractCommand
                         }
                     }
 
+                    if (!plannedPages.TryGetValue(page.SourceRelativePath, out var planned))
+                    {
+                        failedPages++;
+                        var failed = StatusEntry(
+                            inventory.Website.Name,
+                            page.SourceRelativePath,
+                            "failed",
+                            namingEntry.Title,
+                            finalName,
+                            relativeOutputPath,
+                            sourceFingerprint,
+                            null,
+                            "Page could not be parsed or classified.");
+                        siteEntries.Add(failed);
+                        reportEntries.Add(ReportEntry(failed));
+                        continue;
+                    }
+
+                    var disposition = new PageDispositionDecisionService().Decide(
+                        planned.Candidates,
+                        planned.Classification);
+
+                    if (disposition.Kind == PageDispositionDecisionKind.Rejected)
+                    {
+                        skippedPages++;
+                        var skipped = StatusEntry(
+                            inventory.Website.Name,
+                            page.SourceRelativePath,
+                            disposition.ReportStatus,
+                            namingEntry.Title,
+                            finalName,
+                            relativeOutputPath,
+                            sourceFingerprint,
+                            null,
+                            disposition.Reason);
+                        skipped.MeaningfulCharacterCount = 0;
+                        skipped.MeaningfulWordCount = 0;
+                        skipped.ErrorPageStatus =
+                            $"{planned.Classification.Kind}/{planned.Classification.Confidence}";
+                        siteEntries.Add(skipped);
+                        reportEntries.Add(ReportEntry(skipped));
+                        continue;
+                    }
+
+                    if (disposition.Kind == PageDispositionDecisionKind.Skipped)
+                    {
+                        skippedPages++;
+                        var skipped = StatusEntry(
+                            inventory.Website.Name,
+                            page.SourceRelativePath,
+                            disposition.ReportStatus,
+                            namingEntry.Title,
+                            finalName,
+                            relativeOutputPath,
+                            sourceFingerprint,
+                            existingEntry?.OutputFingerprint,
+                            disposition.Reason);
+                        siteEntries.Add(skipped);
+                        reportEntries.Add(ReportEntry(skipped));
+                        continue;
+                    }
+
+                    if (disposition.Kind == PageDispositionDecisionKind.NeedsReview)
+                    {
+                        reviewPages++;
+                        var review = StatusEntry(
+                            inventory.Website.Name,
+                            page.SourceRelativePath,
+                            disposition.ReportStatus,
+                            namingEntry.Title,
+                            finalName,
+                            relativeOutputPath,
+                            sourceFingerprint,
+                            existingEntry?.OutputFingerprint,
+                            disposition.Reason);
+                        review.TitleSource = planned.Title.Source.ToString();
+                        review.TemplateId = planned.Template?.TemplateId;
+                        review.ExtractionConfidence = planned.Candidates.Confidence;
+                        review.ExtractionMethod = GetExtractionMethod(planned.Candidates);
+                        review.ErrorPageStatus =
+                            $"{planned.Classification.Kind}/{planned.Classification.Confidence}";
+                        siteEntries.Add(review);
+                        reportEntries.Add(ReportEntry(review));
+                        continue;
+                    }
+
                     var rerun = new RerunPlanner().Plan(new RerunInputs(
                         sourceBytes is not null,
                         sourceFingerprint,
@@ -265,42 +352,6 @@ public sealed class ExtractCommand
                             rerun.Reason);
                         siteEntries.Add(unchanged);
                         reportEntries.Add(ReportEntry(unchanged));
-                        continue;
-                    }
-
-                    if (!plannedPages.TryGetValue(page.SourceRelativePath, out var planned))
-                    {
-                        failedPages++;
-                        var failed = StatusEntry(
-                            inventory.Website.Name,
-                            page.SourceRelativePath,
-                            "failed",
-                            namingEntry.Title,
-                            finalName,
-                            relativeOutputPath,
-                            sourceFingerprint,
-                            null,
-                            "Page could not be parsed or classified.");
-                        siteEntries.Add(failed);
-                        reportEntries.Add(ReportEntry(failed));
-                        continue;
-                    }
-
-                    if (planned.Classification.IsRejected)
-                    {
-                        skippedPages++;
-                        var skipped = StatusEntry(
-                            inventory.Website.Name,
-                            page.SourceRelativePath,
-                            "skipped-" + planned.Classification.Kind.ToString().ToLowerInvariant(),
-                            namingEntry.Title,
-                            finalName,
-                            relativeOutputPath,
-                            sourceFingerprint,
-                            null,
-                            planned.Classification.RejectionReason);
-                        siteEntries.Add(skipped);
-                        reportEntries.Add(ReportEntry(skipped));
                         continue;
                     }
 
@@ -346,6 +397,16 @@ public sealed class ExtractCommand
                         success.CollisionResolutionMethod =
                             namingEntry.ResolutionMethod?.ToString();
                         success.PreferredFilename = namingEntry.SanitizedBaseName;
+                        success.MeaningfulCharacterCount =
+                            GetMeaningfulCharacterCount(page, planned.Candidates);
+                        success.MeaningfulWordCount =
+                            GetMeaningfulWordCount(page, planned.Candidates);
+                        success.LinkDensity =
+                            GetLinkDensity(page, planned.Candidates);
+                        success.ExtractionMethod =
+                            GetExtractionMethod(planned.Candidates);
+                        success.ErrorPageStatus =
+                            $"{planned.Classification.Kind}/{planned.Classification.Confidence}";
 
                         siteEntries.Add(success);
                         reportEntries.Add(ReportEntry(success));
@@ -617,6 +678,68 @@ public sealed class ExtractCommand
         }
     }
 
+    private static string GetExtractionMethod(ContentCandidateSelectionResult candidates)
+    {
+        return candidates.Source switch
+        {
+            ContentCandidateSelectionSource.ConfiguredSelector =>
+                candidates.SelectedCandidates
+                    .Select(candidate => candidate.MatchedSelector)
+                    .FirstOrDefault(selector => !string.IsNullOrWhiteSpace(selector))
+                ?? "configured-selector",
+            ContentCandidateSelectionSource.DiscoveredTemplate =>
+                "discovered-template",
+            ContentCandidateSelectionSource.GenericFallback =>
+                "generic-fallback",
+            _ => "none"
+        };
+    }
+
+    private static IElement? GetSelectedContent(
+        HtmlDocumentLoadResult page,
+        ContentCandidateSelectionResult candidates)
+    {
+        var selected = candidates.SelectedCandidates.FirstOrDefault();
+        if (selected is not null)
+            return selected.Element;
+        return page.Document?.Body as IElement ?? page.Document?.DocumentElement;
+    }
+
+    private static int GetMeaningfulCharacterCount(
+        HtmlDocumentLoadResult page,
+        ContentCandidateSelectionResult candidates)
+    {
+        var text = HtmlTextUtilities.GetVisibleText(
+            GetSelectedContent(page, candidates));
+        return HtmlTextUtilities.NormalizeWhitespace(text).Length;
+    }
+
+    private static int GetMeaningfulWordCount(
+        HtmlDocumentLoadResult page,
+        ContentCandidateSelectionResult candidates)
+    {
+        var text = HtmlTextUtilities.NormalizeWhitespace(
+            HtmlTextUtilities.GetVisibleText(GetSelectedContent(page, candidates)));
+        return string.IsNullOrWhiteSpace(text)
+            ? 0
+            : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+    }
+
+    private static double GetLinkDensity(
+        HtmlDocumentLoadResult page,
+        ContentCandidateSelectionResult candidates)
+    {
+        var selected = GetSelectedContent(page, candidates);
+        if (selected is null)
+            return 0;
+        var textLength = HtmlTextUtilities.GetVisibleText(selected).Length;
+        var linkTextLength = selected.QuerySelectorAll("a")
+            .Sum(link => HtmlTextUtilities.NormalizeWhitespace(link.TextContent).Length);
+        return textLength == 0
+            ? 0
+            : Math.Min(1, linkTextLength / (double)textLength);
+    }
+
     private static string ConvertToMarkdown(
         HtmlDocumentLoadResult page,
         PlannedPage planned)
@@ -672,6 +795,7 @@ public sealed class ExtractCommand
                 ProcessingStatus.RequiresReview,
             _ when status.Contains("source-missing", StringComparison.OrdinalIgnoreCase) ||
                    status.Contains("skipped", StringComparison.OrdinalIgnoreCase) ||
+                   status.Contains("rejected", StringComparison.OrdinalIgnoreCase) ||
                    status.Contains("unchanged", StringComparison.OrdinalIgnoreCase) ||
                    status.Contains("source-changed", StringComparison.OrdinalIgnoreCase) =>
                 ProcessingStatus.Skipped,
@@ -712,8 +836,18 @@ public sealed class ExtractCommand
                 _ => "pending"
             },
             DetectedTitle = entry.Title,
+            TitleSource = entry.TitleSource,
+            TemplateId = entry.TemplateId,
+            MatchedRuleProfile = entry.MatchedProfile,
+            ContentSelectorOrMethod = entry.ExtractionMethod ??
+                                      entry.ContentSelector,
             PreferredFilename = entry.PreferredFilename,
-            FinalFilename = entry.FinalFilename,
+            FinalFilename = FilenameSanitizer.EnsureMarkdownExtension(entry.FinalFilename),
+            MeaningfulCharacterCount = entry.MeaningfulCharacterCount,
+            MeaningfulWordCount = entry.MeaningfulWordCount,
+            LinkDensity = entry.LinkDensity,
+            Confidence = entry.ExtractionConfidence,
+            ErrorPageStatus = entry.ErrorPageStatus,
             CollisionStatus = entry.CollisionGroupId is null
                 ? "none"
                 : entry.CollisionResolutionMethod is null

@@ -31,6 +31,22 @@ public sealed class ExtractCommandTests
         Assert.Contains("source_html:", text);
         Assert.Contains("output_fingerprint:", text);
         Assert.Contains("Synthetic article", text);
+
+        var reportJson = File.ReadAllText(Path.Combine(
+            siteDirectory,
+            ".extractor",
+            "conversion-report.json"));
+        Assert.Contains("\"meaningful_character_count\"", reportJson);
+        Assert.Contains("\"meaningful_word_count\"", reportJson);
+        Assert.Contains("\"confidence\"", reportJson);
+        Assert.Contains("\"content_selector_or_method\"", reportJson);
+        using var reportDocument = System.Text.Json.JsonDocument.Parse(reportJson);
+        var page = reportDocument.RootElement.GetProperty("pages").EnumerateArray().First();
+        Assert.True(page.GetProperty("meaningful_character_count").GetInt32() > 0);
+        Assert.True(page.GetProperty("meaningful_word_count").GetInt32() > 0);
+        Assert.True(page.GetProperty("confidence").GetDouble() > 0);
+        Assert.False(string.IsNullOrWhiteSpace(
+            page.GetProperty("content_selector_or_method").GetString()));
     }
 
     [Fact]
@@ -74,6 +90,43 @@ public sealed class ExtractCommandTests
         Assert.Equal(0, await new ExtractCommand().RunAsync(args, new StringWriter(), new StringWriter()));
         Assert.Equal(modified, File.ReadAllBytes(markdown));
         Assert.Contains("Human edit.", File.ReadAllText(markdown));
+    }
+
+    [Fact]
+    public async Task ExtractHonorsReviewAndDoesNotWriteNavigationOnlyPage()
+    {
+        using var fixture = new ExtractFixture();
+        var site = Path.Combine(fixture.SourceRoot, "church.example");
+        File.WriteAllText(
+            Path.Combine(site, "navigation.html"),
+            """
+            <!doctype html>
+            <html><head><title>Navigation</title></head><body>
+              <nav>
+                <a href="/one">One</a><a href="/two">Two</a>
+                <a href="/three">Three</a><a href="/four">Four</a>
+              </nav>
+            </body></html>
+            """);
+
+        var exitCode = await new ExtractCommand().RunAsync(
+            new[] { "--source", fixture.SourceRoot, "--output", fixture.OutputRoot, "--config", fixture.ConfigPath },
+            new StringWriter(),
+            new StringWriter());
+
+        Assert.Equal(0, exitCode);
+        Assert.False(File.Exists(Path.Combine(
+            fixture.OutputRoot,
+            "church.example",
+            "Navigation.md")));
+
+        var reportJson = File.ReadAllText(Path.Combine(
+            fixture.OutputRoot,
+            "church.example",
+            ".extractor",
+            "conversion-report.json"));
+        Assert.Contains("navigation.html", reportJson);
+        Assert.Contains("\"status\": \"skipped\"", reportJson);
     }
 
     [Fact]

@@ -188,6 +188,11 @@ public sealed class DryRunCommand
 
                 var sitePageStates = new List<DryRunPageState>();
                 var siteReportPages = new List<PageReportEntry>();
+                var pageAnalysis = BuildDryRunPageAnalysis(
+                    loadedPages,
+                    templates,
+                    configuration,
+                    inventory.Website);
 
                 foreach (var loadedPage in loadedPages
                              .OrderBy(page => page.SourceRelativePath, StringComparer.OrdinalIgnoreCase)
@@ -197,9 +202,12 @@ public sealed class DryRunCommand
 
                     var namingEntry = namingPlan.GetEntry(loadedPage.SourceRelativePath);
                     var finalName = namingEntry?.FinalBaseName;
+                    finalName = string.IsNullOrWhiteSpace(finalName)
+                        ? null
+                        : FilenameSanitizer.RemoveMarkdownExtension(finalName);
                     var relativeOutputPath = finalName is null
                         ? null
-                        : $"{inventory.Website.OutputDirectoryName}/{finalName}.md";
+                        : $"{inventory.Website.OutputDirectoryName}/{FilenameSanitizer.EnsureMarkdownExtension(finalName)}";
                     var destination = relativeOutputPath is null
                         ? null
                         : Path.Combine(pathSafety.OutputRoot,
@@ -251,13 +259,51 @@ public sealed class DryRunCommand
                         .Where(diagnostic => diagnostic.RequiresReview || diagnostic.IsError)
                         .Select(diagnostic => diagnostic.Message)
                         .ToList();
+                    pageAnalysis.TryGetValue(
+                        loadedPage.SourceRelativePath,
+                        out var analysis);
+                    if (analysis is not null)
+                    {
+                        warnings.AddRange(analysis.Warnings);
+                        warnings = warnings.Distinct(StringComparer.Ordinal).ToList();
+                    }
+
+                    var reportStatus = rerunDecision.ReportCode;
+                    if (analysis is not null)
+                    {
+                        if (analysis.Disposition.Kind == PageDispositionDecisionKind.Rejected)
+                        {
+                            reportStatus = analysis.Disposition.ReportStatus;
+                        }
+                        else if (analysis.Disposition.Kind == PageDispositionDecisionKind.NeedsReview)
+                        {
+                            reportStatus = "NEEDS-REVIEW";
+                        }
+                        else if (analysis.Disposition.Kind == PageDispositionDecisionKind.Skipped)
+                        {
+                            reportStatus = analysis.Disposition.ReportStatus;
+                        }
+                        else if (rerunDecision.Action == RerunAction.RequiresReview &&
+                                 rerunDecision.State is RerunState.SourceMissing)
+                        {
+                            reportStatus = rerunDecision.ReportCode;
+                        }
+                        else
+                        {
+                            reportStatus = rerunDecision.ReportCode;
+                        }
+                    }
+
+                    var reportFinalFilename = finalName is null
+                        ? "NEEDS-REVIEW"
+                        : FilenameSanitizer.EnsureMarkdownExtension(finalName);
 
                     var pageState = new DryRunPageState
                     {
                         SourceSite = inventory.Website.Name,
                         RelativeSourcePath = loadedPage.SourceRelativePath,
-                        ProposedAction = rerunDecision.ReportCode,
-                        FinalFilename = finalName is null ? "NEEDS-REVIEW" : finalName + ".md",
+                        ProposedAction = reportStatus,
+                        FinalFilename = reportFinalFilename,
                         RelativeOutputPath = relativeOutputPath ?? "",
                         SourceFingerprintStatus = sourceFingerprint is null
                             ? "unavailable"
@@ -273,6 +319,15 @@ public sealed class DryRunCommand
                             : (namingEntry.ResolutionMethod is null
                                 ? "collision"
                                 : $"collision-resolved:{namingEntry.ResolutionMethod}"),
+                        MeaningfulCharacterCount = analysis?.MeaningfulCharacterCount ?? 0,
+                        MeaningfulWordCount = analysis?.MeaningfulWordCount ?? 0,
+                        LinkDensity = analysis?.LinkDensity,
+                        Confidence = analysis?.Confidence,
+                        TemplateId = analysis?.TemplateId,
+                        TitleSource = analysis?.TitleSource,
+                        MatchedRuleProfile = analysis?.MatchedRuleProfile,
+                        ContentSelectorOrMethod = analysis?.ContentSelectorOrMethod,
+                        ErrorPageStatus = analysis?.ErrorPageStatus,
                         Warnings = warnings
                     };
                     sitePageStates.Add(pageState);
@@ -282,21 +337,31 @@ public sealed class DryRunCommand
                     {
                         SourceSite = inventory.Website.Name,
                         RelativeSourcePath = loadedPage.SourceRelativePath,
-                        Status = rerunDecision.ReportCode,
+                        Status = reportStatus,
                         DetectedTitle = namingEntry?.Title,
+                        TitleSource = analysis?.TitleSource,
+                        TemplateId = analysis?.TemplateId,
+                        MatchedRuleProfile = analysis?.MatchedRuleProfile,
+                        ContentSelectorOrMethod = analysis?.ContentSelectorOrMethod,
                         FinalFilename = pageState.FinalFilename,
                         PreferredFilename = namingEntry?.SanitizedBaseName,
                         CollisionStatus = pageState.CollisionStatus,
                         SourceFingerprintStatus = pageState.SourceFingerprintStatus,
                         OutputModificationStatus = pageState.OutputModificationStatus,
-                        Confidence = null,
+                        MeaningfulCharacterCount = analysis?.MeaningfulCharacterCount ?? 0,
+                        MeaningfulWordCount = analysis?.MeaningfulWordCount ?? 0,
+                        LinkDensity = analysis?.LinkDensity,
+                        Confidence = analysis?.Confidence,
+                        ErrorPageStatus = analysis?.ErrorPageStatus,
                         Warnings = warnings,
                         FailureDetails = rerunDecision.Action == RerunAction.RequiresReview
                             ? rerunDecision.Reason
                             : null
                     });
 
-                    if (rerunDecision.ShouldWrite)
+                    if (rerunDecision.ShouldWrite &&
+                        analysis?.Disposition.RequiresReview != true &&
+                        analysis?.Disposition.IsRejected != true)
                         totalConvertedOrProposed++;
                 }
 
@@ -313,7 +378,7 @@ public sealed class DryRunCommand
                         SourceSite = inventory.Website.Name,
                         RelativeSourcePath = missing.SourceHtml,
                         ProposedAction = "SOURCE-MISSING",
-                        FinalFilename = missing.FinalFilename + ".md",
+                        FinalFilename = FilenameSanitizer.EnsureMarkdownExtension(missing.FinalFilename),
                         RelativeOutputPath = missing.RelativeOutputPath,
                         SourceFingerprintStatus = "missing",
                         OutputModificationStatus = "preserved",
@@ -366,6 +431,15 @@ public sealed class DryRunCommand
                     CollisionStatus = state.CollisionStatus,
                     SourceFingerprintStatus = state.SourceFingerprintStatus,
                     OutputModificationStatus = state.OutputModificationStatus,
+                    MeaningfulCharacterCount = state.MeaningfulCharacterCount,
+                    MeaningfulWordCount = state.MeaningfulWordCount,
+                    LinkDensity = state.LinkDensity,
+                    Confidence = state.Confidence,
+                    TemplateId = state.TemplateId,
+                    TitleSource = state.TitleSource,
+                    MatchedRuleProfile = state.MatchedRuleProfile,
+                    ContentSelectorOrMethod = state.ContentSelectorOrMethod,
+                    ErrorPageStatus = state.ErrorPageStatus,
                     Warnings = state.Warnings
                 }).ToArray(),
                 Totals = totals
@@ -433,6 +507,170 @@ public sealed class DryRunCommand
             return 1;
         }
     }
+
+    private static IReadOnlyDictionary<string, DryRunPageAnalysis> BuildDryRunPageAnalysis(
+        IReadOnlyList<HtmlDocumentLoadResult> loadedPages,
+        WebsiteTemplateDiscoveryResult templates,
+        ExtractorConfiguration configuration,
+        DiscoveredWebsite website)
+    {
+        var result = new Dictionary<string, DryRunPageAnalysis>(StringComparer.OrdinalIgnoreCase);
+        var resolver = new PageConfigurationResolver();
+        var candidateScoring = new ContentCandidateScoringService();
+        var errorClassifier = new ErrorPageClassifier();
+        var titleDetector = new PageTitleDetectionService();
+
+        foreach (var page in loadedPages
+                     .Where(page => page.Document is not null)
+                     .OrderBy(page => page.SourceRelativePath, StringComparer.OrdinalIgnoreCase)
+                     .ThenBy(page => page.SourceRelativePath, StringComparer.Ordinal))
+        {
+            var template = templates.Templates.FirstOrDefault(item =>
+                item.PagePaths.Contains(
+                    page.SourceRelativePath,
+                    OperatingSystem.IsWindows()
+                        ? StringComparer.OrdinalIgnoreCase
+                        : StringComparer.Ordinal));
+            var pageConfiguration = resolver.Resolve(
+                configuration,
+                new PageMatchContext
+                {
+                    WebsiteName = website.Name,
+                    SourceDirectory = website.SourceDirectory,
+                    RelativeSourcePath = page.SourceRelativePath,
+                    TemplateId = template?.TemplateId,
+                    Document = page.Document
+                });
+            var candidates = candidateScoring.Select(
+                page.Document!,
+                pageConfiguration,
+                template);
+            var classification = errorClassifier.Classify(
+                page.SourceRelativePath,
+                page.Document,
+                configuration,
+                candidates,
+                page.Diagnostics
+                    .Select(diagnostic => new HtmlDecodingDiagnostic(
+                        diagnostic.Message,
+                        diagnostic.IsError,
+                        diagnostic.RequiresReview))
+                    .ToArray(),
+                template);
+            var title = titleDetector.Detect(
+                templates,
+                loadedPages,
+                page,
+                classification,
+                candidates,
+                pageConfiguration);
+
+            var selectedText = candidates.SelectedCandidates.Count > 0
+                ? string.Join(
+                    "\n",
+                    candidates.SelectedCandidates
+                        .Select(candidate => HtmlTextUtilities.GetVisibleText(candidate.Element)))
+                : HtmlTextUtilities.GetVisibleText(
+                    page.Document!.Body ?? page.Document.DocumentElement);
+            var normalizedText = HtmlTextUtilities.NormalizeWhitespace(selectedText);
+            var characterCount = normalizedText.Length;
+            var wordCount = string.IsNullOrWhiteSpace(normalizedText)
+                ? 0
+                : normalizedText.Split(
+                        (char[]?)null,
+                        StringSplitOptions.RemoveEmptyEntries)
+                    .Length;
+
+            var visibleTextLength = normalizedText.Length;
+            var linkTextLength = candidates.SelectedCandidates.Count > 0
+                ? candidates.SelectedCandidates.Sum(candidate =>
+                    candidate.Element.QuerySelectorAll("a")
+                        .Sum(link => HtmlTextUtilities.NormalizeWhitespace(link.TextContent).Length))
+                : page.Document!.QuerySelectorAll("a")
+                    .Sum(link => HtmlTextUtilities.NormalizeWhitespace(link.TextContent).Length);
+            var linkDensity = visibleTextLength == 0
+                ? 0
+                : Math.Min(1, linkTextLength / (double)visibleTextLength);
+
+            var contentMethod = candidates.Source switch
+            {
+                ContentCandidateSelectionSource.ConfiguredSelector =>
+                    candidates.SelectedCandidates
+                        .Select(candidate => candidate.MatchedSelector)
+                        .FirstOrDefault(selector => !string.IsNullOrWhiteSpace(selector))
+                    ?? "configured-selector",
+                ContentCandidateSelectionSource.DiscoveredTemplate =>
+                    "discovered-template",
+                ContentCandidateSelectionSource.GenericFallback =>
+                    "generic-fallback",
+                _ => "none"
+            };
+
+            var warnings = candidates.Diagnostics
+                .Concat(classification.Diagnostics)
+                .Concat(title.Diagnostics)
+                .Concat(page.Diagnostics.Select(diagnostic => diagnostic.Message))
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Where(value => !value.StartsWith(
+                    "No configured website matched",
+                    StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            var confidence = candidates.NeedsReview
+                ? 0.0
+                : candidates.Confidence;
+            if (!candidates.NeedsReview && confidence == 0)
+            {
+                confidence = classification.Confidence switch
+                {
+                    PageConfidenceCategory.High => 0.85,
+                    PageConfidenceCategory.Medium => 0.55,
+                    PageConfidenceCategory.Low => 0.25,
+                    PageConfidenceCategory.Rejected => 0.0,
+                    _ => 0.0
+                };
+            }
+
+            var errorPageStatus = candidates.SelectedCandidates.Count > 0 &&
+                                  classification.Kind == PageClassificationKind.Content
+                ? "Content/Continue"
+                : $"{classification.Kind}/{classification.Disposition}";
+
+            var disposition = new PageDispositionDecisionService().Decide(
+                candidates,
+                classification);
+
+            result[page.SourceRelativePath] = new DryRunPageAnalysis(
+                characterCount,
+                wordCount,
+                linkDensity,
+                confidence,
+                template?.TemplateId,
+                title.Source.ToString(),
+                pageConfiguration.MatchingRules.FirstOrDefault()
+                    ?? pageConfiguration.Profile.ContentSelectors.Source,
+                contentMethod,
+                errorPageStatus,
+                disposition,
+                warnings);
+        }
+
+        return result;
+    }
+
+    private sealed record DryRunPageAnalysis(
+        int MeaningfulCharacterCount,
+        int MeaningfulWordCount,
+        double LinkDensity,
+        double Confidence,
+        string? TemplateId,
+        string TitleSource,
+        string? MatchedRuleProfile,
+        string ContentSelectorOrMethod,
+        string ErrorPageStatus,
+        PageDispositionDecision Disposition,
+        IReadOnlyList<string> Warnings);
 
     private static IReadOnlyList<string> BuildMeaningfulComponents(string sourceRelativePath)
     {
