@@ -111,10 +111,11 @@ public sealed class HtmlFileDiscoveryService
                 diagnostics));
         }
 
+        var partitioned = ApplyBoundaryPartitions(collection, canonicalRoot, websites);
         return new HtmlFileDiscoveryResult(
             canonicalRoot,
-            websites,
-            websites.SelectMany(website => website.Diagnostics).ToArray());
+            partitioned,
+            partitioned.SelectMany(website => website.Diagnostics).ToArray());
     }
 
     public HtmlFileDiscoveryResult Discover(
@@ -207,10 +208,11 @@ public sealed class HtmlFileDiscoveryService
                 diagnostics));
         }
 
+        var partitioned = ApplyBoundaryPartitions(collection, pathSafety.SourceRoot, websites);
         return new HtmlFileDiscoveryResult(
             pathSafety.SourceRoot,
-            websites,
-            websites.SelectMany(website => website.Diagnostics).ToArray());
+            partitioned,
+            partitioned.SelectMany(website => website.Diagnostics).ToArray());
     }
 
     private static bool TryResolveReadOnlyRoot(string sourceRoot, out string canonicalRoot)
@@ -294,6 +296,12 @@ public sealed class HtmlFileDiscoveryService
 
             foreach (var childDirectory in EnumerateDirectories(directory, collectionRoot, diagnostics))
             {
+                if (IsOtherWebsiteRoot(
+                        ToRelativePath(collectionRoot, childDirectory),
+                        relativeWebsiteRoot,
+                        website,
+                        allWebsites))
+                    continue;
                 if (IsReparsePoint(childDirectory, diagnostics))
                     continue;
                 if (IsSameOrWithin(childDirectory, websiteRoot))
@@ -568,22 +576,199 @@ public sealed class HtmlFileDiscoveryService
                string.Equals(extension, ".htm", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool HasOverlappingWebsiteBoundary(
+    private sealed record BoundaryPartition(
+        string? WithheldReason,
+        IReadOnlyList<(string Directory, string OtherWebsite)> Exclusions);
+
+    private static BoundaryPartition ComputePartition(
         DiscoveredWebsite website,
         IReadOnlyList<DiscoveredWebsite> allWebsites)
     {
-        if (website.IsAmbiguous)
+        var exclusions = new List<(string Directory, string OtherWebsite)>();
+        foreach (var other in allWebsites.Where(item => !ReferenceEquals(item, website)))
         {
-            return true;
+            foreach (var otherRoot in other.SourceDirectories)
+            {
+                foreach (var ownRoot in website.SourceDirectories)
+                {
+                    if (PathsEqual(ownRoot, otherRoot))
+                    {
+                        return new BoundaryPartition(
+                            $"Its source directory '{ownRoot}' is also claimed by website '{other.Name}'; ownership cannot be established.",
+                            Array.Empty<(string, string)>());
+                    }
+
+                    if (IsSameOrWithinRelativePath(ownRoot, otherRoot))
+                    {
+                        return new BoundaryPartition(
+                            $"It is nested inside the source directory '{otherRoot}' of website '{other.Name}' and its independent identity is unresolved.",
+                            Array.Empty<(string, string)>());
+                    }
+
+                    if (IsSameOrWithinRelativePath(otherRoot, ownRoot))
+                    {
+                        exclusions.Add((NormalizeRelativePath(otherRoot), other.Name));
+                    }
+                }
+            }
         }
 
-        return allWebsites
-            .Where(other => !ReferenceEquals(other, website))
-            .SelectMany(other => other.SourceDirectories)
-            .Any(otherRoot => website.SourceDirectories.Any(websiteRoot =>
-                IsSameOrWithinRelativePath(websiteRoot, otherRoot) ||
-                IsSameOrWithinRelativePath(otherRoot, websiteRoot)));
+        if (website.IsAmbiguous && !website.IsBoundaryAmbiguityOnly)
+        {
+            return new BoundaryPartition(
+                "Its website identity is ambiguous for reasons other than a nested boundary.",
+                Array.Empty<(string, string)>());
+        }
+
+        if (website.IsAmbiguous && exclusions.Count == 0)
+        {
+            return new BoundaryPartition(
+                "Its source boundary is flagged ambiguous and no nested boundary could be isolated.",
+                Array.Empty<(string, string)>());
+        }
+
+        var outermost = exclusions
+            .Where(item => !exclusions.Any(other =>
+                !PathsEqual(other.Directory, item.Directory) &&
+                IsSameOrWithinRelativePath(item.Directory, other.Directory)))
+            .GroupBy(item => NormalizeRelativePath(item.Directory), PathComparer)
+            .Select(group => group.First())
+            .OrderBy(item => item.Directory, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.Directory, StringComparer.Ordinal)
+            .ToArray();
+        return new BoundaryPartition(null, outermost);
     }
+
+    private static IReadOnlyList<WebsiteHtmlFileInventory> ApplyBoundaryPartitions(
+        CollectionDiscoveryResult collection,
+        string collectionRoot,
+        IReadOnlyList<WebsiteHtmlFileInventory> inventories)
+    {
+        var result = new List<WebsiteHtmlFileInventory>();
+        var owners = new Dictionary<string, string>(PathComparer);
+        foreach (var inventory in inventories)
+        {
+            var website = inventory.Website;
+            var partition = ComputePartition(website, collection.Websites);
+            if (partition.WithheldReason is not null)
+            {
+                var withheldCount = website.SourceDirectories
+                    .Sum(directory => CountHtmlFiles(collectionRoot, directory).Count);
+                result.Add(new WebsiteHtmlFileInventory(
+                    website,
+                    Array.Empty<DiscoveredHtmlFile>(),
+                    new[]
+                    {
+                        new HtmlFileDiscoveryDiagnostic(
+                            website.SourceDirectory,
+                            "HTML file discovery was skipped because this website's source boundary overlaps another website. " +
+                            partition.WithheldReason,
+                            IsError: false)
+                    },
+                    WebsiteProcessingDisposition.Withheld,
+                    null,
+                    partition.WithheldReason,
+                    withheldCount));
+                continue;
+            }
+
+            var diagnostics = inventory.Diagnostics.ToList();
+            var files = new List<DiscoveredHtmlFile>();
+            foreach (var file in inventory.HtmlFiles)
+            {
+                if (owners.TryGetValue(file.AbsolutePath, out var owner) &&
+                    !string.Equals(owner, website.Name, StringComparison.Ordinal))
+                {
+                    diagnostics.Add(new HtmlFileDiscoveryDiagnostic(
+                        file.SourceRelativePath,
+                        $"HTML file is already owned by website '{owner}' and was not assigned to '{website.Name}'.",
+                        IsError: false));
+                    continue;
+                }
+
+                owners[file.AbsolutePath] = website.Name;
+                files.Add(file);
+            }
+
+            var excluded = partition.Exclusions
+                .Select(item =>
+                {
+                    var listing = CountHtmlFiles(collectionRoot, item.Directory);
+                    return new ExcludedBoundary(
+                        item.Directory,
+                        item.Directory == "."
+                            ? collectionRoot
+                            : Path.GetFullPath(Path.Combine(
+                                collectionRoot,
+                                item.Directory.Replace('/', Path.DirectorySeparatorChar))),
+                        website.Name,
+                        $"Nested directory belongs to unresolved candidate '{item.OtherWebsite}'; excluded from '{website.Name}' until its ownership is established.",
+                        listing.Count,
+                        listing);
+                })
+                .ToArray();
+            foreach (var boundary in excluded)
+            {
+                diagnostics.Add(new HtmlFileDiscoveryDiagnostic(
+                    boundary.RelativeDirectory,
+                    $"{boundary.Reason} ({boundary.ExcludedHtmlFileCount} HTML file(s) excluded.)",
+                    IsError: false));
+            }
+
+            result.Add(new WebsiteHtmlFileInventory(
+                website,
+                files,
+                diagnostics,
+                excluded.Length > 0 ? WebsiteProcessingDisposition.Partial : WebsiteProcessingDisposition.Full,
+                excluded));
+        }
+
+        return result;
+    }
+
+    /// <summary>Read-only listing of HTML files below a directory, never following reparse points.</summary>
+    private static List<string> CountHtmlFiles(string collectionRoot, string relativeDirectory)
+    {
+        var found = new List<string>();
+        var start = relativeDirectory == "."
+            ? collectionRoot
+            : Path.GetFullPath(Path.Combine(
+                collectionRoot,
+                relativeDirectory.Replace('/', Path.DirectorySeparatorChar)));
+        if (!IsSameOrWithin(start, collectionRoot) || !Directory.Exists(start))
+            return found;
+
+        var pending = new Stack<string>();
+        pending.Push(start);
+        while (pending.TryPop(out var directory))
+        {
+            try
+            {
+                if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                    continue;
+                foreach (var file in Directory.GetFiles(directory))
+                {
+                    if (IsHtmlFile(file) && (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0)
+                        found.Add(ToRelativePath(collectionRoot, file));
+                }
+
+                foreach (var child in Directory.GetDirectories(directory))
+                    pending.Push(child);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+            }
+        }
+
+        found.Sort(StringComparer.OrdinalIgnoreCase);
+        return found;
+    }
+
+    private static bool HasOverlappingWebsiteBoundary(
+        DiscoveredWebsite website,
+        IReadOnlyList<DiscoveredWebsite> allWebsites) =>
+        ComputePartition(website, allWebsites).WithheldReason is not null;
 
     private static bool IsOtherWebsiteRoot(
         string candidatePath,
@@ -591,15 +776,11 @@ public sealed class HtmlFileDiscoveryService
         DiscoveredWebsite currentWebsite,
         IReadOnlyList<DiscoveredWebsite> allWebsites)
     {
-        if (IsSameOrWithinRelativePath(candidatePath, currentWebsiteRoot))
-        {
-            return false;
-        }
-
         return allWebsites
             .Where(other => !ReferenceEquals(other, currentWebsite))
             .SelectMany(other => other.SourceDirectories)
-            .Any(otherRoot => PathsEqual(candidatePath, otherRoot));
+            .Any(otherRoot => PathsEqual(candidatePath, otherRoot) &&
+                              !IsSameOrWithinRelativePath(currentWebsiteRoot, otherRoot));
     }
 
     private static bool IsSameOrWithinRelativePath(string candidate, string parent)

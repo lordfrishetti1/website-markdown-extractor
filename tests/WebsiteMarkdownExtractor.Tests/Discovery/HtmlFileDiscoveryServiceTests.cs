@@ -119,7 +119,10 @@ public sealed class HtmlFileDiscoveryServiceTests
 
         Assert.Equal(2, result.Websites.Count);
         Assert.All(result.Websites, website => Assert.Empty(website.HtmlFiles));
-        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.IsError &&
+        Assert.All(result.Websites, website => Assert.True(website.IsWithheld));
+        Assert.Empty(result.ProcessableWebsites);
+        Assert.All(result.Websites, website => Assert.Equal(2, website.WithheldHtmlFileCount));
+        Assert.Contains(result.Diagnostics, diagnostic =>
             diagnostic.Message.Contains("overlaps another website", StringComparison.OrdinalIgnoreCase));
     }
 

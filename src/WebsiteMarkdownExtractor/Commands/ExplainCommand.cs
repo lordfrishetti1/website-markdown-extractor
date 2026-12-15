@@ -74,7 +74,7 @@ public sealed class ExplainCommand
             }
 
             var htmlDiscovery = _htmlDiscovery.Discover(collection);
-            if (!htmlDiscovery.IsValid)
+            if (htmlDiscovery.HasFatalErrors)
             {
                 DiscoveryReportService.Publish(collection, htmlDiscovery, null, standardOutput, standardError);
                 foreach (var message in DiscoveryReportService.Distinct(
@@ -87,7 +87,9 @@ public sealed class ExplainCommand
             var match = FindRequestedPage(htmlDiscovery, normalizedRequest);
             if (match is null)
             {
-                standardError.WriteLine($"Page was not found in the source collection: {pageArgument}");
+                var excludedReason = DiscoveryReportService.DescribeBoundaryExclusion(htmlDiscovery, normalizedRequest);
+                standardError.WriteLine(excludedReason ??
+                    $"Page was not found in the source collection: {pageArgument}");
                 return 1;
             }
 

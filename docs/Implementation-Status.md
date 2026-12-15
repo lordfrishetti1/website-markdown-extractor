@@ -837,3 +837,12 @@ Every implementable acceptance criterion has automated or final-build evidence. 
 - gjcoc.us dry-run (disposable output): 1 website at `.`, 1173 HTML files, 3 templates, 1057 ready, 37 needs review, 79 rejected (75 redirect-only, 4 error pages), 976 resolved conflicts, 0 unresolved.
 - churchofchrist unchanged: 169 files, 165 ready, 4 review, 0 rejected.
 - Source HTML and production Markdown/manifests verified unchanged; no extraction performed.
+
+
+## Partial processing for unresolved website boundaries
+
+Root cause: `extract`, `dry-run`, `analyze` and `explain` aborted the whole run (`!IsValid`) when any website's boundary overlapped another, so one unresolved nested directory blocked every website (39 accepted websites, 0 Markdown for `L:\999 - Websites\CoC`).
+
+Change: discovery now partitions boundaries per website. Unambiguous websites process normally; a parent with an unresolved nested directory is processed with that directory excluded (`Partial`); the nested website and same-root/ambiguous websites are `Withheld`, never processed under another identity. Fatal errors still abort; if nothing is processable the command prints a zero-output diagnostic and exits 1. `discovery-report.json` gained per-website disposition, `excluded_directories`, partition counts and a `processing` section (extraction status, pages written, zero-output). Source/output path safety is unchanged.
+
+Collection `L:\999 - Websites\CoC` (analyze, disposable diagnostics): 47 websites (39 full, 4 partial, 4 withheld), 62,767 eligible HTML files, 871 excluded/withheld files in 4 unresolved parent-child directories. churchofchrist (4 review) and gjcoc.us (37 review, 79 rejected) unchanged. Tests: 500/500 passing (11 new in `PartialBoundaryProcessingTests`; boundary tests updated to partial-processing semantics).

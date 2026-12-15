@@ -116,7 +116,7 @@ public sealed class AnalyzeCommand
 
             var htmlDiscovery = _htmlDiscovery.Discover(collection);
             DiscoveryReportService.Publish(collection, htmlDiscovery, diagnosticsSafety, standardOutput, standardError);
-            if (!htmlDiscovery.IsValid)
+            if (htmlDiscovery.HasFatalErrors)
             {
                 foreach (var message in DiscoveryReportService.Distinct(
                              htmlDiscovery.Diagnostics.Where(item => item.IsError).Select(item => item.Message)))
@@ -124,16 +124,22 @@ public sealed class AnalyzeCommand
                 return 1;
             }
 
-            var htmlFileCount = htmlDiscovery.Websites.Sum(inventory =>
+            foreach (var message in DiscoveryReportService.Distinct(
+                         htmlDiscovery.FailedWebsites.SelectMany(item => item.Diagnostics)
+                             .Where(item => item.IsError).Select(item => item.Message)))
+                standardError.WriteLine(message);
+
+            var htmlFileCount = htmlDiscovery.ProcessableWebsites.Sum(inventory =>
                 inventory.HtmlFiles.Count(file => file.IsReadable));
             standardOutput.WriteLine($"HTML files discovered: {htmlFileCount}");
+            DiscoveryReportService.WritePartitionSummary(htmlDiscovery, standardOutput);
 
             var templateCount = 0;
             var lowConfidenceCount = 0;
             var errorPageCount = 0;
             var candidateReviewCount = 0;
 
-            foreach (var inventory in htmlDiscovery.Websites
+            foreach (var inventory in htmlDiscovery.ProcessableWebsites
                          .OrderBy(item => item.Website.Name, StringComparer.OrdinalIgnoreCase)
                          .ThenBy(item => item.Website.Name, StringComparer.Ordinal))
             {

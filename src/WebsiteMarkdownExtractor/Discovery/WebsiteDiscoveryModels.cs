@@ -35,6 +35,9 @@ public sealed class DiscoveredWebsite
     public double Confidence { get; }
     public bool IsProvisional { get; }
     public bool IsAmbiguous { get; }
+
+    /// <summary>True when the only ambiguity is a nested (parent/child) boundary overlap.</summary>
+    public bool IsBoundaryAmbiguityOnly { get; }
     public string? ConfiguredWebsiteName { get; }
     public IReadOnlyList<WebsiteDiscoveryEvidence> Evidence { get; }
 
@@ -48,8 +51,10 @@ public sealed class DiscoveredWebsite
         bool isProvisional,
         bool isAmbiguous,
         string? configuredWebsiteName,
-        IReadOnlyList<WebsiteDiscoveryEvidence> evidence)
+        IReadOnlyList<WebsiteDiscoveryEvidence> evidence,
+        bool isBoundaryAmbiguityOnly = false)
     {
+        IsBoundaryAmbiguityOnly = isBoundaryAmbiguityOnly;
         Name = name;
         Hostnames = hostnames;
         SourceDirectories = sourceDirectories;

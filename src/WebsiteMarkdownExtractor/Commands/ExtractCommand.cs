@@ -66,11 +66,26 @@ public sealed class ExtractCommand
 
             var fileDiscovery = new HtmlFileDiscoveryService().Discover(collection, pathSafety);
             DiscoveryReportService.Publish(collection, fileDiscovery, pathSafety, standardOutput, standardError);
-            if (!fileDiscovery.IsValid)
+            if (fileDiscovery.HasFatalErrors)
             {
                 foreach (var message in DiscoveryReportService.Distinct(
                              fileDiscovery.Diagnostics.Where(item => item.IsError).Select(item => item.Message)))
                     standardError.WriteLine(message);
+                return 1;
+            }
+
+            foreach (var message in DiscoveryReportService.Distinct(
+                         fileDiscovery.FailedWebsites.SelectMany(item => item.Diagnostics)
+                             .Where(item => item.IsError).Select(item => item.Message)))
+                standardError.WriteLine(message);
+            DiscoveryReportService.WritePartitionSummary(fileDiscovery, standardOutput);
+            if (fileDiscovery.ProcessableWebsites.Count == 0)
+            {
+                standardError.WriteLine(
+                    "Zero-output: no website could be processed. " +
+                    $"{fileDiscovery.WithheldWebsites.Count} website(s) are withheld pending boundary review and " +
+                    $"{fileDiscovery.FailedWebsites.Count} failed during discovery. " +
+                    $"See {DiscoveryReport.FileName} in the output directory.");
                 return 1;
             }
 
@@ -82,7 +97,7 @@ public sealed class ExtractCommand
             var skippedPages = 0;
             var reviewPages = 0;
 
-            foreach (var inventory in fileDiscovery.Websites
+            foreach (var inventory in fileDiscovery.ProcessableWebsites
                          .OrderBy(item => item.Website.Name, StringComparer.OrdinalIgnoreCase)
                          .ThenBy(item => item.Website.Name, StringComparer.Ordinal))
             {
@@ -555,6 +570,21 @@ public sealed class ExtractCommand
                 $"Collection report: {collectionReportResult.Paths["json"]}");
             standardOutput.WriteLine(
                 $"Completed writes: {successfulWrites}; failed: {failedPages}; skipped: {skippedPages}; review: {reviewPages}");
+            DiscoveryReportService.Publish(
+                collection,
+                fileDiscovery,
+                pathSafety,
+                TextWriter.Null,
+                standardError,
+                new ProcessingOutcome("extract", successfulWrites, failedPages));
+            if (successfulWrites == 0)
+            {
+                standardOutput.WriteLine(
+                    "Zero-output: no Markdown files were written. " +
+                    $"{reviewPages} page(s) require review, {skippedPages} were skipped/unchanged, {failedPages} failed. " +
+                    $"See {DiscoveryReport.FileName} and the conversion reports.");
+            }
+
             return 0;
         }
         catch (OperationCanceledException)

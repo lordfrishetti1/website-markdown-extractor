@@ -139,9 +139,20 @@ public sealed class WebsiteBoundaryRegressionTests
 
         var html = new HtmlFileDiscoveryService().Discover(
             result, new PathSafetyValidator(fixture.Source, fixture.Output));
-        Assert.False(html.IsValid);
+        Assert.True(html.IsValid);
+        Assert.False(html.HasFatalErrors);
+        var parent = Assert.Single(html.ProcessableWebsites);
+        Assert.Equal(".", parent.Website.SourceDirectory);
+        Assert.Equal(WebsiteProcessingDisposition.Partial, parent.Disposition);
+        var excluded = Assert.Single(parent.ExcludedBoundaries);
+        Assert.Equal("archive/other.example", excluded.RelativeDirectory);
+        Assert.Equal(1, excluded.ExcludedHtmlFileCount);
+        Assert.DoesNotContain(parent.HtmlFiles, f => f.SourceRelativePath.StartsWith("archive/other.example", StringComparison.OrdinalIgnoreCase));
+        var nested = Assert.Single(html.WithheldWebsites);
+        Assert.Equal("archive/other.example", nested.Website.SourceDirectory);
+        Assert.Empty(nested.HtmlFiles);
         Assert.Contains(html.Diagnostics, d =>
-            d.Message.Contains("source boundary overlaps", StringComparison.Ordinal));
+            !d.IsError && d.Message.Contains("source boundary overlaps", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -192,7 +203,15 @@ public sealed class WebsiteBoundaryRegressionTests
         Assert.False(string.IsNullOrEmpty(unresolved.Evidence));
         Assert.Equal(report.FinalWebsites.Count, result.Websites.Count);
         Assert.NotEmpty(report.HtmlDiscoverySkipped);
-        Assert.NotEmpty(report.Errors);
+        Assert.Empty(report.Errors);
+        Assert.Equal(DiscoveryReportStatus.Partial, report.Status);
+        var excluded = Assert.Single(report.ExcludedDirectories);
+        Assert.Equal("archive/other.example", excluded.RelativeDirectory);
+        Assert.Equal(1, excluded.ExcludedHtmlFileCount);
+        Assert.Equal(1, report.Summary.WebsitesPartial);
+        Assert.Equal(1, report.Summary.WebsitesWithheld);
+        Assert.Equal(1, report.Summary.WithheldHtmlFiles);
+        Assert.Equal("partial", report.FinalWebsites.Single(w => w.RelativeSourceDirectories.Contains(".")).Disposition);
     }
 
     [Fact]
@@ -215,13 +234,14 @@ public sealed class WebsiteBoundaryRegressionTests
         Assert.Equal(before, fixture.SnapshotSource());
         Assert.Empty(Directory.EnumerateFiles(fixture.Source, DiscoveryReport.FileName, SearchOption.AllDirectories));
         using var json = JsonDocument.Parse(File.ReadAllText(path));
-        Assert.Equal("failed", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("partial", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(1, json.RootElement.GetProperty("excluded_directories").GetArrayLength());
         Assert.Contains("discovery-report.json", stderr.ToString() + stdout.ToString());
         Assert.Contains("other.example", stderr.ToString() + stdout.ToString());
     }
 
     [Fact]
-    public async Task DryRunWritesDiscoveryReportWhenDiscoveryFailsAndNoConversionReports()
+    public async Task DryRunProcessesParentAndReportsExcludedUnresolvedDirectory()
     {
         using var fixture = new Fixture();
         fixture.Write("index.html", HomePage("main.example"));
@@ -236,9 +256,15 @@ public sealed class WebsiteBoundaryRegressionTests
             new[] { "--source", fixture.Source, "--output", fixture.Output, "--config", config },
             stdout, stderr);
 
-        Assert.NotEqual(0, exit);
+        Assert.Equal(0, exit);
         Assert.True(File.Exists(Path.Combine(fixture.Output, DiscoveryReport.FileName)));
-        Assert.False(Directory.Exists(Path.Combine(fixture.Output, ".extractor")));
+        Assert.Contains("Boundary partitioning", stdout.ToString());
+        Assert.Contains("archive/other.example", stdout.ToString());
+        Assert.DoesNotContain(
+            Directory.EnumerateFiles(fixture.Output, "*", SearchOption.AllDirectories),
+            file => file.EndsWith(".md", StringComparison.OrdinalIgnoreCase) &&
+                    !file.Contains(".extractor", StringComparison.OrdinalIgnoreCase) &&
+                    !file.Contains("report", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(before, fixture.SnapshotSource());
         var overlapLines = stderr.ToString()
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)

@@ -21,6 +21,13 @@ public sealed class DiscoveryReportSummary
     public int UnresolvedConflictCount { get; set; }
     public int WebsiteCount { get; set; }
     public int HtmlFilesDiscovered { get; set; }
+    public int WebsitesFull { get; set; }
+    public int WebsitesPartial { get; set; }
+    public int WebsitesWithheld { get; set; }
+    public int WebsitesFailed { get; set; }
+    public int EligibleHtmlFiles { get; set; }
+    public int ExcludedHtmlFiles { get; set; }
+    public int WithheldHtmlFiles { get; set; }
 }
 
 public sealed class DiscoveryReportCandidate
@@ -55,6 +62,39 @@ public sealed class DiscoveryReportConflict
     public string? Resolution { get; set; }
 }
 
+public sealed record ProcessingOutcome(
+    string Mode,
+    int PagesWritten = 0,
+    int PagesFailed = 0,
+    int PagesPlanned = 0);
+
+public sealed class DiscoveryReportExcludedDirectory
+{
+    public string ParentWebsite { get; set; } = string.Empty;
+    public string RelativeDirectory { get; set; } = string.Empty;
+    public string PhysicalDirectory { get; set; } = string.Empty;
+    public string Reason { get; set; } = string.Empty;
+    public int ExcludedHtmlFileCount { get; set; }
+    public List<string> ExcludedHtmlFiles { get; set; } = new();
+    public bool ExcludedHtmlFilesTruncated { get; set; }
+}
+
+public sealed class DiscoveryReportProcessing
+{
+    public string DiscoveryStatus { get; set; } = DiscoveryReportStatus.Completed;
+    public string Mode { get; set; } = "discovery-only";
+    public string ExtractionStatus { get; set; } = "not-run";
+    public int WebsitesProcessedFully { get; set; }
+    public int WebsitesProcessedPartially { get; set; }
+    public int WebsitesWithheld { get; set; }
+    public int WebsitesFailed { get; set; }
+    public int PagesWritten { get; set; }
+    public int PagesPlanned { get; set; }
+    public int PagesFailed { get; set; }
+    public bool ZeroOutput { get; set; }
+    public string? ZeroOutputReason { get; set; }
+}
+
 public sealed class DiscoveryReportWebsite
 {
     public string Name { get; set; } = string.Empty;
@@ -67,6 +107,11 @@ public sealed class DiscoveryReportWebsite
     public bool Provisional { get; set; }
     public int? HtmlFileCount { get; set; }
     public bool HtmlDiscoverySkipped { get; set; }
+    public string Disposition { get; set; } = "full";
+    public string? WithheldReason { get; set; }
+    public int EligibleHtmlFiles { get; set; }
+    public int ExcludedHtmlFiles { get; set; }
+    public int WithheldHtmlFiles { get; set; }
 }
 
 public sealed class DiscoveryReportSkippedWebsite
@@ -89,16 +134,20 @@ public sealed class DiscoveryReport
     public List<DiscoveryReportConflict> Conflicts { get; set; } = new();
     public List<DiscoveryReportWebsite> FinalWebsites { get; set; } = new();
     public List<DiscoveryReportSkippedWebsite> HtmlDiscoverySkipped { get; set; } = new();
+    public List<DiscoveryReportExcludedDirectory> ExcludedDirectories { get; set; } = new();
+    public DiscoveryReportProcessing Processing { get; set; } = new();
     public List<string> Errors { get; set; } = new();
     public List<string> Warnings { get; set; } = new();
 
     /// <summary>
     /// A report is persisted whenever discovery hit an error, detected a boundary conflict,
-    /// or left an ambiguity unresolved.
+    /// left an ambiguity unresolved, excluded or withheld content, or produced no output.
     /// </summary>
     public bool ShouldPersist =>
         Errors.Count > 0 ||
         Conflicts.Count > 0 ||
+        ExcludedDirectories.Count > 0 ||
+        Processing.ZeroOutput ||
         Summary.UnresolvedCandidateCount > 0 ||
         Status != DiscoveryReportStatus.Completed;
 }
@@ -112,8 +161,12 @@ public static class DiscoveryReportService
     };
 
     private const int MaximumConsoleConflicts = 10;
+    private const int MaximumListedExcludedFiles = 200;
 
-    public static DiscoveryReport Build(CollectionDiscoveryResult collection, HtmlFileDiscoveryResult? html)
+    public static DiscoveryReport Build(
+        CollectionDiscoveryResult collection,
+        HtmlFileDiscoveryResult? html,
+        ProcessingOutcome? outcome = null)
     {
         ArgumentNullException.ThrowIfNull(collection);
         var root = collection.SourceRoot;
@@ -155,8 +208,8 @@ public static class DiscoveryReportService
         {
             inventories.TryGetValue(website, out var inventory);
             var skipped = inventory is not null &&
-                          inventory.Diagnostics.Any(item => item.IsError) &&
-                          inventory.HtmlFiles.Count == 0;
+                          (inventory.IsWithheld ||
+                           (inventory.Diagnostics.Any(item => item.IsError) && inventory.HtmlFiles.Count == 0));
             report.FinalWebsites.Add(new DiscoveryReportWebsite
             {
                 Name = website.Name,
@@ -168,12 +221,44 @@ public static class DiscoveryReportService
                 Ambiguous = website.IsAmbiguous,
                 Provisional = website.IsProvisional,
                 HtmlFileCount = inventory?.HtmlFiles.Count(file => file.IsReadable),
-                HtmlDiscoverySkipped = skipped
+                HtmlDiscoverySkipped = skipped,
+                Disposition = inventory is null ? "full" : inventory.Disposition.ToString().ToLowerInvariant(),
+                WithheldReason = inventory?.WithheldReason,
+                EligibleHtmlFiles = inventory is null || inventory.IsWithheld
+                    ? 0
+                    : inventory.HtmlFiles.Count(file => file.IsReadable),
+                ExcludedHtmlFiles = inventory?.ExcludedBoundaries.Sum(item => item.ExcludedHtmlFileCount) ?? 0,
+                WithheldHtmlFiles = inventory?.WithheldHtmlFileCount ?? 0
             });
 
             if (inventory is null)
             {
                 continue;
+            }
+
+            foreach (var excluded in inventory.ExcludedBoundaries)
+            {
+                report.ExcludedDirectories.Add(new DiscoveryReportExcludedDirectory
+                {
+                    ParentWebsite = excluded.ParentWebsite,
+                    RelativeDirectory = excluded.RelativeDirectory,
+                    PhysicalDirectory = excluded.PhysicalDirectory,
+                    Reason = excluded.Reason,
+                    ExcludedHtmlFileCount = excluded.ExcludedHtmlFileCount,
+                    ExcludedHtmlFiles = excluded.ExcludedHtmlFiles.Take(MaximumListedExcludedFiles).ToList(),
+                    ExcludedHtmlFilesTruncated = excluded.ExcludedHtmlFiles.Count > MaximumListedExcludedFiles
+                });
+            }
+
+            if (inventory.IsWithheld)
+            {
+                report.HtmlDiscoverySkipped.Add(new DiscoveryReportSkippedWebsite
+                {
+                    Website = website.Name,
+                    RelativeSourceDirectory = website.SourceDirectory,
+                    PhysicalSourceDirectory = Physical(root, website.SourceDirectory),
+                    Reason = inventory.WithheldReason ?? "Website withheld pending boundary review."
+                });
             }
 
             foreach (var diagnostic in inventory.Diagnostics.Where(item => item.IsError))
@@ -205,6 +290,16 @@ public static class DiscoveryReportService
                 .Select(item => item.Message)));
         }
 
+        if (html is not null)
+        {
+            report.Warnings.AddRange(Distinct(html.Websites
+                .Where(item => item.IsWithheld)
+                .Select(item => $"Website '{item.Website.Name}' withheld: {item.WithheldReason}")));
+            report.Warnings.AddRange(Distinct(html.Websites
+                .SelectMany(item => item.ExcludedBoundaries)
+                .Select(item => $"Excluded '{item.RelativeDirectory}' from '{item.ParentWebsite}': {item.Reason}")));
+        }
+
         report.Warnings.AddRange(Distinct(collection.Diagnostics
             .Where(item => !item.IsError &&
                            !item.Message.StartsWith("Discovered website root", StringComparison.Ordinal))
@@ -224,8 +319,16 @@ public static class DiscoveryReportService
         summary.UnresolvedConflictCount = report.Conflicts.Count(item => !item.Resolved);
         summary.WebsiteCount = report.FinalWebsites.Count;
         summary.HtmlFilesDiscovered = report.FinalWebsites.Sum(item => item.HtmlFileCount ?? 0);
+        summary.WebsitesFull = report.FinalWebsites.Count(item => item.Disposition == "full" && !item.HtmlDiscoverySkipped);
+        summary.WebsitesPartial = report.FinalWebsites.Count(item => item.Disposition == "partial");
+        summary.WebsitesWithheld = report.FinalWebsites.Count(item => item.Disposition == "withheld");
+        summary.WebsitesFailed = html?.FailedWebsites.Count ?? 0;
+        summary.EligibleHtmlFiles = report.FinalWebsites.Sum(item => item.EligibleHtmlFiles);
+        summary.ExcludedHtmlFiles = report.FinalWebsites.Sum(item => item.ExcludedHtmlFiles);
+        summary.WithheldHtmlFiles = report.FinalWebsites.Sum(item => item.WithheldHtmlFiles);
 
         report.Status = DetermineStatus(report, html);
+        BuildProcessing(report, html, outcome);
         return report;
     }
 
@@ -260,9 +363,10 @@ public static class DiscoveryReportService
         HtmlFileDiscoveryResult? html,
         PathSafetyValidator? pathSafety,
         TextWriter standardOutput,
-        TextWriter standardError)
+        TextWriter standardError,
+        ProcessingOutcome? outcome = null)
     {
-        var report = Build(collection, html);
+        var report = Build(collection, html, outcome);
         if (!report.ShouldPersist)
         {
             return report;
@@ -316,14 +420,16 @@ public static class DiscoveryReportService
     private static string DetermineStatus(DiscoveryReport report, HtmlFileDiscoveryResult? html)
     {
         var summary = report.Summary;
-        var anySkipped = report.FinalWebsites.Any(item => item.HtmlDiscoverySkipped);
+        var anySkipped = report.FinalWebsites.Any(item => item.HtmlDiscoverySkipped) ||
+                         report.ExcludedDirectories.Count > 0;
         var hasProblem = report.Errors.Count > 0 || summary.UnresolvedCandidateCount > 0 || anySkipped;
         if (!hasProblem)
         {
             return DiscoveryReportStatus.Completed;
         }
 
-        var usable = report.FinalWebsites.Count(item => !item.HtmlDiscoverySkipped && !item.Ambiguous);
+        var usable = report.FinalWebsites.Count(item => !item.HtmlDiscoverySkipped && item.Disposition != "withheld" &&
+                                                         (!item.Ambiguous || item.Disposition == "partial"));
         if (html is null)
         {
             // Discovery stopped before HTML scanning, so no website can be considered usable.
@@ -333,6 +439,114 @@ public static class DiscoveryReportService
         }
 
         return usable == 0 ? DiscoveryReportStatus.Failed : DiscoveryReportStatus.Partial;
+    }
+
+    private static void BuildProcessing(DiscoveryReport report, HtmlFileDiscoveryResult? html, ProcessingOutcome? outcome)
+    {
+        var processing = report.Processing;
+        var summary = report.Summary;
+        processing.DiscoveryStatus = report.Status;
+        processing.Mode = outcome?.Mode ?? "discovery-only";
+        processing.WebsitesProcessedFully = summary.WebsitesFull;
+        processing.WebsitesProcessedPartially = summary.WebsitesPartial;
+        processing.WebsitesWithheld = summary.WebsitesWithheld;
+        processing.WebsitesFailed = summary.WebsitesFailed;
+        processing.PagesWritten = outcome?.PagesWritten ?? 0;
+        processing.PagesFailed = outcome?.PagesFailed ?? 0;
+        processing.PagesPlanned = outcome?.PagesPlanned ?? 0;
+
+        var processable = html?.ProcessableWebsites.Count ?? 0;
+        if (outcome is null)
+        {
+            processing.ExtractionStatus = "not-run";
+            processing.ZeroOutput = html is not null && processable == 0;
+            if (processing.ZeroOutput)
+            {
+                processing.ZeroOutputReason = "No website could be processed: all are withheld or failed discovery.";
+            }
+            return;
+        }
+
+        if (processable == 0)
+        {
+            processing.ExtractionStatus = "failed";
+            processing.ZeroOutput = true;
+            processing.ZeroOutputReason = "No website could be processed: all are withheld or failed discovery.";
+        }
+        else if (summary.WebsitesWithheld > 0 || summary.WebsitesPartial > 0 || summary.WebsitesFailed > 0 ||
+                 outcome.PagesFailed > 0)
+        {
+            processing.ExtractionStatus = "partial";
+        }
+        else
+        {
+            processing.ExtractionStatus = "completed";
+        }
+
+        if (outcome.Mode == "extract" && outcome.PagesWritten == 0 && processable > 0)
+        {
+            processing.ZeroOutput = true;
+            processing.ZeroOutputReason =
+                "No Markdown was written: pages require review, were unchanged, or failed. See conversion reports.";
+        }
+    }
+
+    public static void WritePartitionSummary(HtmlFileDiscoveryResult html, TextWriter writer)
+    {
+        var withheld = html.WithheldWebsites;
+        var partial = html.ProcessableWebsites.Where(item => item.ExcludedBoundaries.Count > 0).ToArray();
+        if (withheld.Count == 0 && partial.Length == 0 && html.FailedWebsites.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteLine(
+            $"Boundary partitioning: {html.ProcessableWebsites.Count} website(s) processable " +
+            $"({partial.Length} with excluded nested directories), {withheld.Count} withheld, " +
+            $"{html.FailedWebsites.Count} failed.");
+        foreach (var site in partial)
+        {
+            foreach (var excluded in site.ExcludedBoundaries)
+            {
+                writer.WriteLine(
+                    $"  Excluded from '{site.Website.Name}': {excluded.RelativeDirectory} " +
+                    $"({excluded.ExcludedHtmlFileCount} HTML file(s)) - unresolved boundary, not processed.");
+            }
+        }
+
+        foreach (var site in withheld)
+        {
+            writer.WriteLine(
+                $"  Withheld '{site.Website.Name}' ({site.WithheldHtmlFileCount} HTML file(s)): {site.WithheldReason}");
+        }
+    }
+
+    public static string? DescribeBoundaryExclusion(HtmlFileDiscoveryResult html, string requestedRelativePath)
+    {
+        var request = requestedRelativePath.Replace('\\', '/').Trim('/');
+        foreach (var site in html.WithheldWebsites)
+        {
+            var dir = site.Website.SourceDirectory.Replace('\\', '/').Trim('/');
+            if (dir == "." || request.StartsWith(dir + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                return $"Page belongs to website '{site.Website.Name}', which is withheld: {site.WithheldReason}";
+            }
+        }
+
+        foreach (var site in html.ProcessableWebsites)
+        {
+            foreach (var excluded in site.ExcludedBoundaries)
+            {
+                var dir = excluded.RelativeDirectory.Replace('\\', '/').Trim('/');
+                if (request.StartsWith(dir + "/", StringComparison.OrdinalIgnoreCase))
+                {
+                    return $"Page is inside excluded directory '{excluded.RelativeDirectory}' of website " +
+                           $"'{site.Website.Name}': {excluded.Reason}";
+                }
+            }
+        }
+
+        return null;
     }
 
     private static DiscoveryReportCandidateRef ToReference(string root, CandidateReference reference) =>

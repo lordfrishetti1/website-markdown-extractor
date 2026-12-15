@@ -78,11 +78,26 @@ public sealed class DryRunCommand
 
             var htmlDiscovery = _htmlDiscovery.Discover(collection, pathSafety);
             DiscoveryReportService.Publish(collection, htmlDiscovery, pathSafety, standardOutput, standardError);
-            if (!htmlDiscovery.IsValid)
+            if (htmlDiscovery.HasFatalErrors)
             {
                 foreach (var message in DiscoveryReportService.Distinct(
                              htmlDiscovery.Diagnostics.Where(item => item.IsError).Select(item => item.Message)))
                     standardError.WriteLine(message);
+                return 1;
+            }
+
+            foreach (var message in DiscoveryReportService.Distinct(
+                         htmlDiscovery.FailedWebsites.SelectMany(item => item.Diagnostics)
+                             .Where(item => item.IsError).Select(item => item.Message)))
+                standardError.WriteLine(message);
+            DiscoveryReportService.WritePartitionSummary(htmlDiscovery, standardOutput);
+            if (htmlDiscovery.ProcessableWebsites.Count == 0)
+            {
+                standardError.WriteLine(
+                    "Zero-output: no website could be analyzed. " +
+                    $"{htmlDiscovery.WithheldWebsites.Count} website(s) are withheld pending boundary review and " +
+                    $"{htmlDiscovery.FailedWebsites.Count} failed during discovery. " +
+                    $"See {DiscoveryReport.FileName} in the output directory.");
                 return 1;
             }
 
@@ -91,7 +106,7 @@ public sealed class DryRunCommand
             var reportLocations = new List<string>();
             var totalConvertedOrProposed = 0;
 
-            foreach (var inventory in htmlDiscovery.Websites
+            foreach (var inventory in htmlDiscovery.ProcessableWebsites
                          .OrderBy(item => item.Website.Name, StringComparer.OrdinalIgnoreCase)
                          .ThenBy(item => item.Website.Name, StringComparer.Ordinal))
             {
@@ -488,6 +503,13 @@ public sealed class DryRunCommand
                 // Existing Markdown is preserved and is not evidence of this dry-run creating it.
             }
 
+            DiscoveryReportService.Publish(
+                collection,
+                htmlDiscovery,
+                pathSafety,
+                TextWriter.Null,
+                standardError,
+                new ProcessingOutcome("dry-run", 0, 0, totalConvertedOrProposed));
             return 0;
         }
         catch (OperationCanceledException)

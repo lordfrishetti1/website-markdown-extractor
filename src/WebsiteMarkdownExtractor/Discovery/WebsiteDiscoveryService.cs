@@ -814,8 +814,8 @@ public sealed class WebsiteDiscoveryService
                     : distinctHosts
                         ? "Multiple unrelated hostnames claim the same physical source directory."
                         : "Multiple candidate identities were assigned to the same physical source directory.";
-                left.MarkAmbiguous($"{explanation} Conflicts with '{right.DisplayName}'.");
-                right.MarkAmbiguous($"{explanation} Conflicts with '{left.DisplayName}'.");
+                left.MarkAmbiguous($"{explanation} Conflicts with '{right.DisplayName}'.", boundaryOnly: !sameRoot);
+                right.MarkAmbiguous($"{explanation} Conflicts with '{left.DisplayName}'.", boundaryOnly: !sameRoot);
                 trace.Conflicts.Add(new BoundaryConflictEntry(
                     left.ToReference(),
                     right.ToReference(),
@@ -1265,9 +1265,16 @@ public sealed class WebsiteDiscoveryService
             Hostnames.Count > 0 ||
             Evidence.Any(item => item.Type == WebsiteEvidenceType.RootIndex);
 
-        public void MarkAmbiguous(string reason)
+        public bool HasNonBoundaryAmbiguity { get; private set; }
+
+        public void MarkAmbiguous(string reason, bool boundaryOnly = false)
         {
             IsAmbiguous = true;
+            if (!boundaryOnly)
+            {
+                HasNonBoundaryAmbiguity = true;
+            }
+
             if (AmbiguityReasons.Count < 20 && !AmbiguityReasons.Contains(reason))
             {
                 AmbiguityReasons.Add(reason);
@@ -1376,7 +1383,8 @@ public sealed class WebsiteDiscoveryService
                 Evidence.OrderBy(item => item.Type)
                     .ThenBy(item => item.SourceRelativePath, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(item => item.Detail, StringComparer.Ordinal)
-                    .ToArray());
+                    .ToArray(),
+                IsAmbiguous && !HasNonBoundaryAmbiguity);
         }
 
         private static string GetDirectoryName(string relativePath)
