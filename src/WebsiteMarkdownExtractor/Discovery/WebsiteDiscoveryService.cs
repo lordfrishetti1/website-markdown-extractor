@@ -54,7 +54,10 @@ public sealed class WebsiteDiscoveryService
             configuration,
             automaticCandidates,
             diagnostics);
-        ResolveOverlappingBoundaries(candidates);
+        var trace = new DiscoveryTrace();
+        MergeRelatedHostCandidates(candidates, trace);
+        AbsorbNestedCandidates(candidates, trace);
+        ResolveOverlappingBoundaries(candidates, trace);
         ResolveOutputMappings(candidates, canonicalRoot, diagnostics);
         foreach (var candidate in candidates
                      .OrderBy(candidate => candidate.PrimarySourceDirectory, StringComparer.OrdinalIgnoreCase)
@@ -81,14 +84,20 @@ public sealed class WebsiteDiscoveryService
                 IsError: false));
         }
 
-        var websites = candidates
+        var orderedCandidates = candidates
             .OrderBy(candidate => candidate.SourceDirectories[0], StringComparer.OrdinalIgnoreCase)
             .ThenBy(candidate => candidate.SourceDirectories[0], StringComparer.Ordinal)
             .ThenBy(candidate => candidate.PrimaryHostname ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var websites = orderedCandidates
             .Select(candidate => candidate.ToDiscoveredWebsite(configuration.Defaults))
             .ToArray();
+        for (var index = 0; index < websites.Length; index++)
+        {
+            trace.Candidates.Add(orderedCandidates[index].ToTraceEntry(websites[index]));
+        }
 
-        return new CollectionDiscoveryResult(canonicalRoot, websites, diagnostics);
+        return new CollectionDiscoveryResult(canonicalRoot, websites, diagnostics, trace);
     }
 
     private static bool TryResolveSourceRoot(
@@ -605,7 +614,8 @@ public sealed class WebsiteDiscoveryService
                         hostCandidate.Evidence.Add(evidence);
                     }
 
-                    hostCandidate.IsAmbiguous = true;
+                    hostCandidate.MarkAmbiguous(
+                        $"Directory '{directoryCandidate.PrimarySourceDirectory}' matches several hostname identities.");
                 }
 
                 candidates.Remove(directoryCandidate);
@@ -700,7 +710,8 @@ public sealed class WebsiteDiscoveryService
             {
                 foreach (var match in matches)
                 {
-                    match.IsAmbiguous = true;
+                    match.MarkAmbiguous(
+                        $"Configured hostname mapping for '{website.Name}' matches multiple discovered roots.");
                 }
 
                 diagnostics.Add(new WebsiteDiscoveryDiagnostic(
@@ -769,7 +780,9 @@ public sealed class WebsiteDiscoveryService
         return directories;
     }
 
-    private static void ResolveOverlappingBoundaries(IReadOnlyList<WebsiteCandidate> candidates)
+    private static void ResolveOverlappingBoundaries(
+        IReadOnlyList<WebsiteCandidate> candidates,
+        DiscoveryTrace trace)
     {
         for (var leftIndex = 0; leftIndex < candidates.Count; leftIndex++)
         {
@@ -791,17 +804,172 @@ public sealed class WebsiteDiscoveryService
                                     right.Hostnames.Count > 0 &&
                                     !left.Hostnames.Any(leftHost =>
                                         right.Hostnames.Any(rightHost => AreHostnameAliases(leftHost, rightHost)));
-                if (sameRoot && distinctHosts)
-                {
-                    left.IsAmbiguous = true;
-                    right.IsAmbiguous = true;
-                }
-                else if (!sameRoot)
-                {
-                    left.IsAmbiguous = true;
-                    right.IsAmbiguous = true;
-                }
+                var overlapType = !sameRoot
+                    ? OverlapTypes.ParentChild
+                    : distinctHosts
+                        ? OverlapTypes.SameRootDistinctHostnames
+                        : OverlapTypes.SameRootDuplicateIdentity;
+                var explanation = !sameRoot
+                    ? "One website's source directory contains the other's, and neither could be established as a nested content directory or alias of the other."
+                    : distinctHosts
+                        ? "Multiple unrelated hostnames claim the same physical source directory."
+                        : "Multiple candidate identities were assigned to the same physical source directory.";
+                left.MarkAmbiguous($"{explanation} Conflicts with '{right.DisplayName}'.");
+                right.MarkAmbiguous($"{explanation} Conflicts with '{left.DisplayName}'.");
+                trace.Conflicts.Add(new BoundaryConflictEntry(
+                    left.ToReference(),
+                    right.ToReference(),
+                    overlapType,
+                    $"{explanation} {left.DescribeEvidenceBriefly()} | {right.DescribeEvidenceBriefly()}",
+                    Resolved: false,
+                    Resolution: null));
             }
+        }
+    }
+
+    private static string NearestSubdomainRoot(string hostname) => RemoveWww(NormalizeHostname(hostname));
+
+    private static bool AreRelatedHostnames(string left, string right)
+    {
+        var a = NearestSubdomainRoot(left);
+        var b = NearestSubdomainRoot(right);
+        return string.Equals(a, b, StringComparison.OrdinalIgnoreCase) ||
+               a.EndsWith("." + b, StringComparison.OrdinalIgnoreCase) ||
+               b.EndsWith("." + a, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Hostnames that are the same site (www/apex or subdomain of the same name) discovered at
+    /// one physical root describe one website with several hostnames, not duplicate websites.
+    /// </summary>
+    private static void MergeRelatedHostCandidates(List<WebsiteCandidate> candidates, DiscoveryTrace trace)
+    {
+        var groups = candidates
+            .Where(candidate => candidate.Configuration is null &&
+                                candidate.SourceDirectories.Count == 1 &&
+                                candidate.Hostnames.Count > 0)
+            .GroupBy(candidate => NormalizeRelativePath(candidate.PrimarySourceDirectory), PathComparer)
+            .Where(group => group.Count() > 1);
+        foreach (var group in groups)
+        {
+            var ordered = group
+                .OrderByDescending(candidate => candidate.Evidence.Count)
+                .ThenBy(candidate => candidate.PrimaryHostname, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var primary = ordered[0];
+            foreach (var other in ordered.Skip(1))
+            {
+                if (!other.Hostnames.Any(otherHost =>
+                        primary.Hostnames.Any(primaryHost => AreRelatedHostnames(otherHost, primaryHost))))
+                {
+                    continue;
+                }
+
+                var otherReference = other.ToReference();
+                var primaryReference = primary.ToReference();
+                var resolution =
+                    $"Merged hostnames [{string.Join(", ", other.Hostnames.Order(StringComparer.OrdinalIgnoreCase))}] " +
+                    $"into website '{primary.DisplayName}' because they are related names for the same physical source root.";
+                foreach (var hostname in other.Hostnames)
+                {
+                    primary.AddHostname(hostname);
+                }
+
+                foreach (var evidence in other.Evidence)
+                {
+                    primary.Evidence.Add(evidence);
+                }
+
+                candidates.Remove(other);
+                trace.Candidates.Add(other.ToTraceEntry(
+                    status: CandidateStatus.Rejected,
+                    reason: resolution));
+                trace.Conflicts.Add(new BoundaryConflictEntry(
+                    primaryReference,
+                    otherReference,
+                    OverlapTypes.RelatedHostnames,
+                    "Hostnames share a registrable name and were detected at the same source directory.",
+                    Resolved: true,
+                    Resolution: resolution));
+            }
+        }
+    }
+
+    /// <summary>
+    /// A directory that only contains pages (for example a WordPress permalink folder holding
+    /// index.html), or a hostname-named mirror of the enclosing website's own host, is part of the
+    /// enclosing established website rather than an independent website.
+    /// </summary>
+    private static void AbsorbNestedCandidates(List<WebsiteCandidate> candidates, DiscoveryTrace trace)
+    {
+        var ordered = candidates
+            .Where(candidate => candidate.Configuration is null &&
+                                candidate.SourceDirectories.Count == 1 &&
+                                !PathsEqual(candidate.PrimarySourceDirectory, "."))
+            .OrderBy(candidate => NormalizeRelativePath(candidate.PrimarySourceDirectory).Count(ch => ch == '/'))
+            .ThenBy(candidate => candidate.PrimarySourceDirectory, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        foreach (var candidate in ordered)
+        {
+            var ancestor = candidates
+                .Where(other => other != candidate &&
+                                other.SourceDirectories.Any(root =>
+                                    !PathsEqual(root, candidate.PrimarySourceDirectory) &&
+                                    IsRelativeWithin(candidate.PrimarySourceDirectory, root)))
+                .OrderByDescending(other => other.SourceDirectories
+                    .Where(root => IsRelativeWithin(candidate.PrimarySourceDirectory, root))
+                    .Max(root => NormalizeRelativePath(root).Length))
+                .FirstOrDefault();
+            if (ancestor is null)
+            {
+                continue;
+            }
+
+            string? overlapType = null;
+            string? resolution = null;
+            string? evidenceText = null;
+            if (candidate.Hostnames.Count == 0 &&
+                candidate.Evidence.All(item => item.Type is WebsiteEvidenceType.RootIndex or WebsiteEvidenceType.TopLevelDirectory) &&
+                ancestor.IsEstablished)
+            {
+                overlapType = OverlapTypes.NestedContentDirectory;
+                evidenceText =
+                    $"Directory '{candidate.PrimarySourceDirectory}' has only page evidence " +
+                    $"({string.Join(", ", candidate.Evidence.Select(item => item.Type).Distinct().Order())}) " +
+                    "and no hostname, canonical URL, or explicit configuration of its own.";
+                resolution =
+                    $"Absorbed as a nested content directory of website '{ancestor.DisplayName}' " +
+                    $"(source '{ancestor.PrimarySourceDirectory}').";
+            }
+            else if (candidate.Hostnames.Count > 0 &&
+                     candidate.Hostnames.All(host =>
+                         ancestor.Hostnames.Any(ancestorHost => AreHostnameAliases(host, ancestorHost))))
+            {
+                overlapType = OverlapTypes.HostnameAlias;
+                evidenceText =
+                    $"Directory '{candidate.PrimarySourceDirectory}' is named for hostname " +
+                    $"[{string.Join(", ", candidate.Hostnames.Order(StringComparer.OrdinalIgnoreCase))}], " +
+                    "which is the same host as the enclosing website.";
+                resolution =
+                    $"Treated as a mirror or alias of website '{ancestor.DisplayName}' " +
+                    $"(source '{ancestor.PrimarySourceDirectory}'); its pages belong to that website.";
+            }
+
+            if (overlapType is null)
+            {
+                continue;
+            }
+
+            candidates.Remove(candidate);
+            trace.Candidates.Add(candidate.ToTraceEntry(CandidateStatus.Rejected, resolution!));
+            trace.Conflicts.Add(new BoundaryConflictEntry(
+                ancestor.ToReference(),
+                candidate.ToReference(),
+                overlapType,
+                evidenceText!,
+                Resolved: true,
+                Resolution: resolution));
         }
     }
 
@@ -869,7 +1037,7 @@ public sealed class WebsiteDiscoveryService
 
                 if (!resolved)
                 {
-                    candidate.IsAmbiguous = true;
+                    candidate.MarkAmbiguous("Could not create a unique output directory mapping.");
                     diagnostics.Add(new WebsiteDiscoveryDiagnostic(
                         candidate.PrimarySourceDirectory,
                         "Could not create a unique output directory mapping for this website.",
@@ -1087,7 +1255,73 @@ public sealed class WebsiteDiscoveryService
         public string? PrimaryHostname => Hostnames.Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault();
         public string PrimarySourceDirectory => SourceDirectories[0];
         public string OutputDirectoryName { get; set; } = string.Empty;
-        public bool IsAmbiguous { get; set; }
+        public bool IsAmbiguous { get; private set; }
+        public List<string> AmbiguityReasons { get; } = new();
+        public string DisplayName =>
+            Configuration?.Name ??
+            (PrimarySourceDirectory == "." ? PrimaryHostname ?? "website" : GetDirectoryName(PrimarySourceDirectory));
+        public bool IsEstablished =>
+            Configuration is not null ||
+            Hostnames.Count > 0 ||
+            Evidence.Any(item => item.Type == WebsiteEvidenceType.RootIndex);
+
+        public void MarkAmbiguous(string reason)
+        {
+            IsAmbiguous = true;
+            if (AmbiguityReasons.Count < 20 && !AmbiguityReasons.Contains(reason))
+            {
+                AmbiguityReasons.Add(reason);
+            }
+        }
+
+        public CandidateReference ToReference() =>
+            new(DisplayName, SourceDirectories.ToArray(), Hostnames.Order(StringComparer.OrdinalIgnoreCase).ToArray());
+
+        public string DescribeEvidenceBriefly() =>
+            $"'{DisplayName}' at '{PrimarySourceDirectory}' " +
+            $"(hosts [{string.Join(", ", Hostnames.Order(StringComparer.OrdinalIgnoreCase))}]; " +
+            $"evidence {string.Join("/", Evidence.Select(item => item.Type).Distinct().Order())})";
+
+        public CandidateTraceEntry ToTraceEntry(string status, string reason)
+        {
+            var summary = Evidence
+                .GroupBy(item => item.Type)
+                .OrderBy(group => group.Key)
+                .Select(group => new EvidenceSummaryEntry(
+                    group.Key.ToString(),
+                    group.Count(),
+                    group.Select(item => item.Detail)
+                        .Distinct(StringComparer.Ordinal)
+                        .Order(StringComparer.Ordinal)
+                        .Take(3)
+                        .ToArray()))
+                .ToArray();
+            return new CandidateTraceEntry(
+                DisplayName,
+                SourceDirectories.ToArray(),
+                Hostnames.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+                Evidence.Select(item => item.Type).Distinct()
+                    .OrderByDescending(type => EvidenceWeights[type])
+                    .Select(type => type.ToString())
+                    .ToArray(),
+                summary,
+                CalculateConfidence(Evidence),
+                IsAmbiguous,
+                status,
+                reason);
+        }
+
+        public CandidateTraceEntry ToTraceEntry(DiscoveredWebsite website)
+        {
+            var reason = IsAmbiguous
+                ? string.Join(" ", AmbiguityReasons)
+                : $"Accepted as website '{website.Name}' at source '{PrimarySourceDirectory}' " +
+                  $"based on {string.Join(", ", Evidence.Select(item => item.Type).Distinct().OrderByDescending(type => EvidenceWeights[type]).Take(3))}.";
+            var entry = ToTraceEntry(
+                IsAmbiguous ? CandidateStatus.Unresolved : CandidateStatus.Accepted,
+                reason);
+            return entry with { Name = website.Name, Confidence = website.Confidence };
+        }
 
         public WebsiteCandidate(IEnumerable<string> sourceDirectories, WebsiteConfiguration? configuration)
         {

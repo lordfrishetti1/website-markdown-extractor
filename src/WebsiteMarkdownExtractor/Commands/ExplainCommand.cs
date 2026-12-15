@@ -66,16 +66,20 @@ public sealed class ExplainCommand
             var collection = _websiteDiscovery.Discover(sourceRoot, configuration);
             if (!collection.IsValid)
             {
-                foreach (var diagnostic in collection.Diagnostics.Where(item => item.IsError))
-                    standardError.WriteLine(diagnostic.Message);
+                DiscoveryReportService.Publish(collection, null, null, standardOutput, standardError);
+                foreach (var message in DiscoveryReportService.Distinct(
+                             collection.Diagnostics.Where(item => item.IsError).Select(item => item.Message)))
+                    standardError.WriteLine(message);
                 return 1;
             }
 
             var htmlDiscovery = _htmlDiscovery.Discover(collection);
             if (!htmlDiscovery.IsValid)
             {
-                foreach (var diagnostic in htmlDiscovery.Diagnostics.Where(item => item.IsError))
-                    standardError.WriteLine(diagnostic.Message);
+                DiscoveryReportService.Publish(collection, htmlDiscovery, null, standardOutput, standardError);
+                foreach (var message in DiscoveryReportService.Distinct(
+                             htmlDiscovery.Diagnostics.Where(item => item.IsError).Select(item => item.Message)))
+                    standardError.WriteLine(message);
                 return 1;
             }
 

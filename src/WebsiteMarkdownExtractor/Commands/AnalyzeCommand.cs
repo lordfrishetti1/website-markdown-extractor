@@ -43,12 +43,18 @@ public sealed class AnalyzeCommand
         ArgumentNullException.ThrowIfNull(standardOutput);
         ArgumentNullException.ThrowIfNull(standardError);
 
-        if (args.Length != 4 ||
+        var diagnosticsOutput = args.Length == 6 &&
+                                string.Equals(args[4], "--diagnostics-output", StringComparison.Ordinal) &&
+                                !string.IsNullOrWhiteSpace(args[5])
+            ? args[5]
+            : null;
+        if ((args.Length != 4 && diagnosticsOutput is null) ||
+            args.Length < 4 ||
             !string.Equals(args[0], "--source", StringComparison.Ordinal) ||
             !string.Equals(args[2], "--config", StringComparison.Ordinal))
         {
             standardError.WriteLine(
-                "Usage: WebsiteMarkdownExtractor analyze --source <path> --config <path>");
+                "Usage: WebsiteMarkdownExtractor analyze --source <path> --config <path> [--diagnostics-output <path>]");
             return 2;
         }
 
@@ -74,11 +80,16 @@ public sealed class AnalyzeCommand
                 return 1;
             }
 
+            var diagnosticsSafety = diagnosticsOutput is null
+                ? null
+                : new PathSafetyValidator(sourceRoot, diagnosticsOutput);
             var collection = _websiteDiscovery.Discover(sourceRoot, configuration);
             if (!collection.IsValid)
             {
-                foreach (var diagnostic in collection.Diagnostics.Where(item => item.IsError))
-                    standardError.WriteLine(diagnostic.Message);
+                DiscoveryReportService.Publish(collection, null, diagnosticsSafety, standardOutput, standardError);
+                foreach (var message in DiscoveryReportService.Distinct(
+                             collection.Diagnostics.Where(item => item.IsError).Select(item => item.Message)))
+                    standardError.WriteLine(message);
                 return 1;
             }
 
@@ -104,10 +115,12 @@ public sealed class AnalyzeCommand
             }
 
             var htmlDiscovery = _htmlDiscovery.Discover(collection);
+            DiscoveryReportService.Publish(collection, htmlDiscovery, diagnosticsSafety, standardOutput, standardError);
             if (!htmlDiscovery.IsValid)
             {
-                foreach (var diagnostic in htmlDiscovery.Diagnostics.Where(item => item.IsError))
-                    standardError.WriteLine(diagnostic.Message);
+                foreach (var message in DiscoveryReportService.Distinct(
+                             htmlDiscovery.Diagnostics.Where(item => item.IsError).Select(item => item.Message)))
+                    standardError.WriteLine(message);
                 return 1;
             }
 

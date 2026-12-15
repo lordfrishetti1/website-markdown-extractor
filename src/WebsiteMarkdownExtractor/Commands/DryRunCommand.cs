@@ -69,16 +69,20 @@ public sealed class DryRunCommand
             var collection = _websiteDiscovery.Discover(pathSafety.SourceRoot, configuration);
             if (!collection.IsValid)
             {
-                foreach (var diagnostic in collection.Diagnostics.Where(item => item.IsError))
-                    standardError.WriteLine(diagnostic.Message);
+                DiscoveryReportService.Publish(collection, null, pathSafety, standardOutput, standardError);
+                foreach (var message in DiscoveryReportService.Distinct(
+                             collection.Diagnostics.Where(item => item.IsError).Select(item => item.Message)))
+                    standardError.WriteLine(message);
                 return 1;
             }
 
             var htmlDiscovery = _htmlDiscovery.Discover(collection, pathSafety);
+            DiscoveryReportService.Publish(collection, htmlDiscovery, pathSafety, standardOutput, standardError);
             if (!htmlDiscovery.IsValid)
             {
-                foreach (var diagnostic in htmlDiscovery.Diagnostics.Where(item => item.IsError))
-                    standardError.WriteLine(diagnostic.Message);
+                foreach (var message in DiscoveryReportService.Distinct(
+                             htmlDiscovery.Diagnostics.Where(item => item.IsError).Select(item => item.Message)))
+                    standardError.WriteLine(message);
                 return 1;
             }
 

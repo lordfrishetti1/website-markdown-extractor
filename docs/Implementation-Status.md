@@ -827,3 +827,13 @@ Every implementable acceptance criterion has automated or final-build evidence. 
   - Second extraction hashes unchanged: true.
   - Second extraction timestamps unchanged: true.
 - Production Markdown, production manifests, and source HTML hashes remained unchanged.
+
+## Bug fix: Website boundary overlap on a second archive (gjcoc.us)
+
+- Root cause: `WebsiteDiscoveryService.AddDirectoryCandidates` promoted every top-level directory containing `index.html` (974 WordPress permalink folders) plus `wp-admin` and a nested `_http_/gjcoc.us` mirror to independent candidates, although the root `.` was already an established website. Each overlapped `.`, was marked ambiguous, and `HtmlFileDiscoveryService` skipped it (983 identical warnings, no reports).
+- Fix: automatic candidates are merged/absorbed before overlap resolution (`MergeRelatedHostCandidates`, `AbsorbNestedCandidates`): host-less nested content directories and same-host mirror directories are recorded as resolved conflicts; nested candidates with a different host and explicit-config candidates remain unresolved conflicts. `HasOverlappingWebsiteBoundary` is unchanged.
+- New: `discovery-report.json` (`DiscoveryReportService`) written only under the output root (or `analyze --diagnostics-output <dir>`) when errors, conflicts, or unresolved candidates exist; deduplicated console summary.
+- Tests: `Discovery/WebsiteBoundaryRegressionTests.cs` (13 tests). Full suite 489/489, Release build 0 errors.
+- gjcoc.us dry-run (disposable output): 1 website at `.`, 1173 HTML files, 3 templates, 1057 ready, 37 needs review, 79 rejected (75 redirect-only, 4 error pages), 976 resolved conflicts, 0 unresolved.
+- churchofchrist unchanged: 169 files, 165 ready, 4 review, 0 rejected.
+- Source HTML and production Markdown/manifests verified unchanged; no extraction performed.

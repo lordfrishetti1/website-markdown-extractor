@@ -57,16 +57,20 @@ public sealed class ExtractCommand
             var collection = new WebsiteDiscoveryService().Discover(pathSafety.SourceRoot, configuration);
             if (!collection.IsValid)
             {
-                foreach (var diagnostic in collection.Diagnostics.Where(item => item.IsError))
-                    standardError.WriteLine(diagnostic.Message);
+                DiscoveryReportService.Publish(collection, null, pathSafety, standardOutput, standardError);
+                foreach (var message in DiscoveryReportService.Distinct(
+                             collection.Diagnostics.Where(item => item.IsError).Select(item => item.Message)))
+                    standardError.WriteLine(message);
                 return 1;
             }
 
             var fileDiscovery = new HtmlFileDiscoveryService().Discover(collection, pathSafety);
+            DiscoveryReportService.Publish(collection, fileDiscovery, pathSafety, standardOutput, standardError);
             if (!fileDiscovery.IsValid)
             {
-                foreach (var diagnostic in fileDiscovery.Diagnostics.Where(item => item.IsError))
-                    standardError.WriteLine(diagnostic.Message);
+                foreach (var message in DiscoveryReportService.Distinct(
+                             fileDiscovery.Diagnostics.Where(item => item.IsError).Select(item => item.Message)))
+                    standardError.WriteLine(message);
                 return 1;
             }
 

@@ -68,16 +68,19 @@ public sealed class CollectionDiscoveryResult
     public string SourceRoot { get; }
     public IReadOnlyList<DiscoveredWebsite> Websites { get; }
     public IReadOnlyList<WebsiteDiscoveryDiagnostic> Diagnostics { get; }
+    public DiscoveryTrace Trace { get; }
     public bool IsValid => Diagnostics.All(diagnostic => !diagnostic.IsError);
     public bool HasAmbiguities => Websites.Any(website => website.IsAmbiguous);
 
     internal CollectionDiscoveryResult(
         string sourceRoot,
         IReadOnlyList<DiscoveredWebsite> websites,
-        IReadOnlyList<WebsiteDiscoveryDiagnostic> diagnostics)
+        IReadOnlyList<WebsiteDiscoveryDiagnostic> diagnostics,
+        DiscoveryTrace? trace = null)
     {
         SourceRoot = sourceRoot;
         Websites = websites;
         Diagnostics = diagnostics;
+        Trace = trace ?? DiscoveryTrace.Empty;
     }
 }
