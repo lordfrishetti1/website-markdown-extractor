@@ -214,7 +214,7 @@ public sealed class ExplainCommand
                     configuration.Defaults.PreserveImages);
                 converterTables = converter.TableConversions;
                 assetEvidence = converter.AssetReferences
-                    .Select(asset => $"{asset.Status}:{asset.OriginalReference}:{asset.ResolvedReference ?? "(none)"}")
+                    .Select(asset => asset.ToDiagnosticString())
                     .ToArray();
             }
 

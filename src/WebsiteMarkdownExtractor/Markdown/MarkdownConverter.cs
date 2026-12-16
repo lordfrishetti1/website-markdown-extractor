@@ -411,6 +411,11 @@ public sealed class MarkdownConverter
     private string ConvertLink(IElement element)
     {
         var href = element.GetAttribute("href")?.Trim();
+        if (IsNavigationImageLink(element, href))
+        {
+            return string.Empty;
+        }
+
         var text = ConvertChildren(element).Trim();
 
         // Skip empty links or links without text
@@ -434,6 +439,24 @@ public sealed class MarkdownConverter
         return $"[{text}]({href})";
     }
 
+    private bool IsNavigationImageLink(IElement link, string? href)
+    {
+        if (string.IsNullOrWhiteSpace(href))
+        {
+            return false;
+        }
+
+        return link.QuerySelectorAll("img").Any(image =>
+        {
+            var src = image.GetAttribute("src")?.Trim();
+            return !string.IsNullOrWhiteSpace(src) &&
+                   _assetReferences.Any(reference =>
+                       reference.IsNavigationLinked &&
+                       string.Equals(reference.OriginalReference, src, StringComparison.OrdinalIgnoreCase) &&
+                       string.Equals(reference.LinkTarget, href, StringComparison.Ordinal));
+        });
+    }
+
     private string ConvertImage(IElement element)
     {
         var src = element.GetAttribute("src")?.Trim();
@@ -452,11 +475,15 @@ public sealed class MarkdownConverter
         {
             return string.Empty;
         }
-        if (_assetReferences.Any(reference =>
-                string.Equals(reference.OriginalReference, src, StringComparison.OrdinalIgnoreCase)))
+        var linkTarget = element.Closest("a")?.GetAttribute("href")?.Trim();
+        var evidence = _assetReferences.FirstOrDefault(reference =>
+            string.Equals(reference.OriginalReference, src, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(reference.AltText, alt, StringComparison.Ordinal) &&
+            string.Equals(reference.LinkTarget, linkTarget, StringComparison.Ordinal));
+        evidence ??= _assetReferences.FirstOrDefault(reference =>
+            string.Equals(reference.OriginalReference, src, StringComparison.OrdinalIgnoreCase));
+        if (evidence is not null)
         {
-            var evidence = _assetReferences.First(reference =>
-                string.Equals(reference.OriginalReference, src, StringComparison.OrdinalIgnoreCase));
             if (evidence.Status is AssetReferenceStatus.Unsafe or
                 AssetReferenceStatus.Decorative)
             {

@@ -3,6 +3,9 @@ using System.Text;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using WebsiteMarkdownExtractor.Configuration;
+using WebsiteMarkdownExtractor.Discovery;
+using WebsiteMarkdownExtractor.Markdown;
 using WebsiteMarkdownExtractor.Review;
 
 namespace WebsiteMarkdownExtractor.Tests.Review;
@@ -217,6 +220,121 @@ public sealed class ReviewInterfaceTests
         {
             server.Stop();
             Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PreviewReportsSourceAndAcceptedPreviewAssetEvidence()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "wme-review-assets-" + Guid.NewGuid().ToString("N"));
+        var sourceRoot = Path.Combine(temp, "source");
+        var websiteRoot = Path.Combine(sourceRoot, "fixture.org");
+        var images = Path.Combine(websiteRoot, "images");
+        Directory.CreateDirectory(images);
+        File.WriteAllBytes(Path.Combine(images, "map.jpg"), new byte[] { 1, 2, 3 });
+        File.WriteAllBytes(Path.Combine(images, "home.gif"), new byte[] { 4, 5, 6 });
+
+        var sourcePath = Path.Combine(websiteRoot, "index.html");
+        var sourceHtml = """
+            <!doctype html>
+            <html lang="en"><body>
+              <nav><a href="index.html"><img src="images/home.gif" alt="Home"></a></nav>
+              <article>
+                <h1>Historical map notes</h1>
+                <p>This article preserves its original wording and explains the historical map in detail.
+                The region changed over many generations, and the surviving records describe its rivers,
+                roads, settlements, and boundaries. Readers should compare the map with the accompanying
+                records and preserve the original names and descriptions.</p>
+                <figure>
+                  <img src="images/map.jpg" alt="Historic regional map">
+                  <figcaption>A map showing the region and its main roads.</figcaption>
+                </figure>
+                <img src="images/missing.jpg" alt="Missing church image">
+                <img src="https://example.invalid/remote.jpg" alt="Remote image">
+              </article>
+            </body></html>
+            """;
+        File.WriteAllText(sourcePath, sourceHtml);
+        var sourceBytes = File.ReadAllBytes(sourcePath);
+        var mapBytes = File.ReadAllBytes(Path.Combine(images, "map.jpg"));
+
+        try
+        {
+            var configuration = new ExtractorConfiguration
+            {
+                ConfigVersion = YamlConfigurationLoader.SupportedConfigVersion,
+                Websites = new List<WebsiteConfiguration>
+                {
+                    new()
+                    {
+                        Name = "fixture.org",
+                        Match = new WebsiteMatchConfiguration
+                        {
+                            SourceDirectories = new List<string> { "fixture.org" }
+                        },
+                        Output = new WebsiteOutputConfiguration
+                        {
+                            DirectoryName = "fixture"
+                        }
+                    }
+                }
+            };
+            var collection = new WebsiteDiscoveryService().Discover(sourceRoot, configuration);
+            var discovery = new HtmlFileDiscoveryService().Discover(collection);
+            Assert.True(
+                discovery.Websites.Count > 0,
+                $"Collection valid: {collection.IsValid}; websites: {collection.Websites.Count}; " +
+                string.Join(" | ", collection.Diagnostics.Select(diagnostic => diagnostic.Message)));
+            var inventory = Assert.Single(discovery.Websites);
+            var loader = new HtmlDocumentLoader();
+            var loadedPages = new List<HtmlDocumentLoadResult>();
+            foreach (var file in inventory.HtmlFiles)
+            {
+                loadedPages.Add(await loader.LoadAsync(file, inventory.Website, configuration));
+            }
+
+            var templates = new TemplateDiscoveryService().Discover(inventory, loadedPages);
+            var loaded = Assert.Single(loadedPages);
+            var preview = new ReviewPreviewService(configuration).GenerateFromExtractionContext(
+                loaded,
+                inventory,
+                loadedPages,
+                templates,
+                configuration,
+                sourceRoot);
+
+            Assert.True(preview.HasAcceptedExtractionPreview, string.Join("\n", preview.DiagnosticItems));
+            Assert.Contains("![Historic regional map](images/map.jpg)", preview.Markdown);
+            Assert.Contains("A map showing the region and its main roads.", preview.Markdown);
+            Assert.Contains("Missing church image", preview.Markdown);
+            Assert.Contains(preview.AssetReferences, item =>
+                item.Status == AssetReferenceStatus.LocalFound &&
+                item.AltText == "Historic regional map" &&
+                item.Caption == "A map showing the region and its main roads.");
+            Assert.Contains(preview.AssetReferences, item =>
+                item.Status == AssetReferenceStatus.LocalMissing &&
+                item.OriginalReference == "images/missing.jpg");
+            Assert.Contains(preview.AssetReferences, item =>
+                item.Status == AssetReferenceStatus.RemoteReference);
+            Assert.Contains(preview.SourceAssetReferences, item =>
+                item.IsNavigationLinked &&
+                item.LinkTarget == "index.html");
+            Assert.Contains(preview.DiagnosticItems, item =>
+                item.Contains("Source asset:", StringComparison.Ordinal) &&
+                item.Contains("navigation-linked", StringComparison.Ordinal));
+            Assert.Contains(preview.DiagnosticItems, item =>
+                item.Contains("Preview asset:", StringComparison.Ordinal) &&
+                item.Contains("LocalMissing", StringComparison.Ordinal));
+            Assert.Equal(sourceBytes, File.ReadAllBytes(sourcePath));
+            Assert.Equal(mapBytes, File.ReadAllBytes(Path.Combine(images, "map.jpg")));
+            Assert.Equal(2, Directory.GetFiles(images).Length);
+        }
+        finally
+        {
+            if (Directory.Exists(temp))
+            {
+                Directory.Delete(temp, recursive: true);
+            }
         }
     }
 

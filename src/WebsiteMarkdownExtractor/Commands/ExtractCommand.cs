@@ -541,7 +541,7 @@ public sealed class ExtractCommand
                         success.MetadataConfidence = MetadataConfidenceToDouble(planned.Metadata.Confidence);
                         success.LanguageConfidence = planned.Language.Confidence;
                         success.AssetReferences = converted.AssetReferences
-                            .Select(asset => $"{asset.Status}:{asset.OriginalReference}:{asset.ResolvedReference ?? "(none)"}")
+                            .Select(asset => asset.ToDiagnosticString())
                             .ToArray();
                         success.MissingImages = converted.AssetReferences
                             .Where(asset => asset.Status is AssetReferenceStatus.LocalMissing or

@@ -515,6 +515,41 @@ public sealed class MarkdownConverterTests
     }
 
     [Fact]
+    public void Convert_RemovesCorroboratedNavigationImageLinksButPreservesContentImageLinks()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "WME-ImageLinks-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        File.WriteAllBytes(Path.Combine(root, "home.gif"), new byte[] { 1 });
+        File.WriteAllBytes(Path.Combine(root, "map.jpg"), new byte[] { 2 });
+
+        try
+        {
+            var doc = ParseHtml("""
+                <nav><a href="index.html"><img src="home.gif" alt="Home"></a></nav>
+                <article><a href="full-map.html"><img src="map.jpg" alt="Historic map"></a></article>
+                """);
+            var converter = new MarkdownConverter();
+            var result = converter.Convert(doc, new AssetResolutionContext
+            {
+                SourceRoot = root,
+                SourceHtmlPath = Path.Combine(root, "article.html")
+            }, "preserve");
+
+            Assert.DoesNotContain("home.gif", result);
+            Assert.Contains("full-map.html", result);
+            Assert.Contains("Historic map", result);
+            Assert.Contains(converter.AssetReferences, item =>
+                item.OriginalReference == "home.gif" && item.IsNavigationLinked);
+            Assert.Contains(converter.AssetReferences, item =>
+                item.OriginalReference == "map.jpg" && !item.IsNavigationLinked);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Convert_NavigationTable_RemovesTableBoilerplate()
     {
         var doc = ParseHtml("""

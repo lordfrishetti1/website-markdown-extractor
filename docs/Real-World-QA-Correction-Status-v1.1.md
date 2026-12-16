@@ -2,7 +2,7 @@
 
 **Workstream:** `REAL-WORLD-QA-CORRECTIONS`  
 **Plan:** [Real-World-QA-Correction-Plan-v1.1.md](./Real-World-QA-Correction-Plan-v1.1.md)  
-**Status:** WME-QA-01 through WME-QA-05 are **COMPLETE**; WME-QA-06 through WME-QA-09 are **NOT STARTED**.
+**Status:** WME-QA-01 through WME-QA-05 are **COMPLETE**; WME-QA-06 is **IN PROGRESS**; WME-QA-07 through WME-QA-09 are **NOT STARTED**.
 
 This document tracks the proposed QA-correction workstream only. It does not replace or modify the main v1.1 implementation status or the confidence-model status. Existing implementation milestones 32–44 and confidence-model milestones 45–49 remain **COMPLETE**. Confidence-model Milestone 50 remains **IN PROGRESS**; Milestone 51 remains **NOT STARTED/BLOCKED** pending Milestone 50's independent human-label and held-out metric gates.
 
@@ -17,7 +17,7 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 | WME-QA-03 | Enforce error rejection and preview-only classification | P0 safety gate | WME-QA-01, WME-QA-02 | 43, 46 | COMPLETE |
 | WME-QA-04 | Separate article content, website furniture, and meaningful indexes | P1 | WME-QA-02, WME-QA-03 | 5, 7, 9, 10, 11, 12, 16, 22, 49 | COMPLETE |
 | WME-QA-05 | Preserve meaningful tables and flatten only verified layout | P1 | WME-QA-02, WME-QA-04 | 5, 9, 30 | COMPLETE |
-| WME-QA-06 | Resolve image purpose and missing-asset evidence | P1 | WME-QA-04; table interaction with WME-QA-05 | 5, 11, 16, 49 | NOT STARTED |
+| WME-QA-06 | Resolve image purpose and missing-asset evidence | P1 | WME-QA-04; table interaction with WME-QA-05 | 5, 11, 16, 49 | IN PROGRESS |
 | WME-QA-07 | Reconstruct historical headings, outlines, quotations, and Markdown | P1 | WME-QA-01, WME-QA-04, WME-QA-05 | 4, 7, 16, 22, 37, 49, 51 | NOT STARTED |
 | WME-QA-08 | Separate title, author/date/category, and article body | P2 | WME-QA-01, WME-QA-02, WME-QA-07 | 51 | NOT STARTED |
 | WME-QA-09 | Reconstruct educational questionnaires safely | P2 | WME-QA-02, WME-QA-04, WME-QA-05 | 30 | NOT STARTED |
@@ -90,9 +90,13 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 
 ### WME-QA-06 — Resolve image purpose and missing-asset evidence
 
-- **Status:** NOT STARTED
-- **Completion evidence:** None.
-- **Blockers:** WME-QA-04; validate table-layout interaction with WME-QA-05.
+- **Status:** IN PROGRESS.
+- **Confirmed root cause:** Review previews did not expose structured asset-resolution evidence, so missing images and image purpose were unclear to reviewers. The production resolver also treated every unlabelled image no wider or taller than 16 pixels as decorative, which could discard ambiguous content images without sufficient evidence. Navigation-image context was not represented in asset evidence.
+- **Correction implemented:** Asset evidence now retains alt text, title, caption, link target, and corroborating navigation context. Decorative classification requires explicit spacer/tracking/one-pixel or semantic presentation evidence; ambiguous small images remain preserved. Image-only links to navigation-like targets and images in explicit navigation elements are identified separately. Review previews expose both source-document and accepted-preview asset evidence, add diagnostic entries, and require review for accepted previews with missing or malformed assets. Explain/extract reporting uses the same enriched evidence. Existing configured preserve/placeholder/omit behavior remains unchanged; remote assets are not fetched and the resolver does not write files.
+- **Synthetic regression coverage:** Added coverage for nested local paths, found/missing/remote/unsafe/malformed references, source-root escape, explicitly decorative and ambiguous small images, navigation-linked images, alt text, captions, preview diagnostics, and preserved Markdown image content.
+- **Release validation:** Focused asset/converter/review-preview tests passed **76/76**. Release solution build succeeded with **0 warnings and 0 errors**. Complete Release suite passed **623/623**; this includes existing dry-run/extract parity and safe-rerun coverage. `git diff --check` passed.
+- **Read-only real-world validation:** Before implementation, Sample 11 (`jimmcguiggan_com/93.htm`) and Sample 5 (`ds-churchofchrist_org/answer_world.html`) were verified against their tuning-manifest identities and SHA-256 fingerprints; local image references were inspected, and no source changes were made. Post-change validation is blocked: although `L:\` is available, the assigned files were not found at the checked archive-root or category paths, and the manifest is not present in the workspace. The updated resolver has therefore not been run against the original samples or followed by a post-validation fingerprint check.
+- **Remaining limitations:** Acceptance is incomplete until the exact manifest/sample locations are resolved and the updated resolver is validated read-only against Sample 11 and Sample 5 or 16. The milestone remains open; WME-QA-07 has not begun.
 - **Stop conditions:** Do not download remote assets or modify source assets.
 
 ### WME-QA-07 — Reconstruct historical headings, outlines, quotations, and Markdown
@@ -128,5 +132,6 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 - Read-only real-world validation and source-hash recording are required during implementation milestones; synthetic/minimized fixtures are required for permanent automated regressions.
 - **WME-QA-04 validation:** Four assigned tuning samples matched their calibration-manifest SHA-256 fingerprints after read-only explain validation. Focused boilerplate regressions passed **16/16**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **613/613**. No production outputs or source files were modified.
 - **WME-QA-05 validation:** Three assigned tuning samples matched their calibration-manifest SHA-256 fingerprints after read-only table/pipeline validation. Focused table regressions passed **87/87**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **618/618**. Samples 5 and 9 had accepted previews with table content preserved; Sample 30 remained `NeedsReview` with no accepted Markdown. No production outputs or source files were modified.
-- **Next QA milestone:** WME-QA-06 — Resolve image purpose and missing-asset evidence. It remains **NOT STARTED**; stop after completing WME-QA-05.
+- **WME-QA-06 validation:** Focused asset/converter/review-preview regressions passed **76/76**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **623/623**. Pre-change manifest identity and hashes were verified for Samples 5 and 11; post-change real-world validation and fingerprint checks remain blocked because the sample locations and manifest could not be resolved from the available archive paths/workspace. WME-QA-06 therefore remains **IN PROGRESS**; do not begin WME-QA-07 until its real-world acceptance criteria pass.
+- **Next QA milestone:** WME-QA-07 — Reconstruct historical headings, outlines, quotations, and Markdown. It remains **NOT STARTED** and is not eligible to begin while WME-QA-06 is incomplete.
 

@@ -3,6 +3,7 @@ using AngleSharp.Html.Dom;
 using WebsiteMarkdownExtractor.Configuration;
 using WebsiteMarkdownExtractor.Discovery;
 using WebsiteMarkdownExtractor.Html;
+using WebsiteMarkdownExtractor.Markdown;
 using WebsiteMarkdownExtractor.Safety;
 
 namespace WebsiteMarkdownExtractor.Review;
@@ -16,6 +17,8 @@ public sealed class ReviewPreview
     public string Diagnostics { get; init; } = "";
     public string[] DiagnosticItems { get; init; } = Array.Empty<string>();
     public string[] LossLedger { get; init; } = Array.Empty<string>();
+    public AssetReferenceEvidence[] AssetReferences { get; init; } = Array.Empty<AssetReferenceEvidence>();
+    public AssetReferenceEvidence[] SourceAssetReferences { get; init; } = Array.Empty<AssetReferenceEvidence>();
     public string? SourceStatus { get; init; }
     public string? ClassificationKind { get; init; }
     public string? Disposition { get; init; }
@@ -243,6 +246,7 @@ public sealed class ReviewPreviewService
             loadedPages,
             templates,
             configuration);
+        var sourceAssetReferences = GetSourceAssetReferences(loaded, sourceRoot);
         var classificationEvidence = analysis.Classification.Evidence
             .Select(evidence =>
                 $"Classification evidence: {evidence.Category}/{evidence.Signal}: {evidence.Description}");
@@ -250,6 +254,7 @@ public sealed class ReviewPreviewService
             .Concat(analysis.Diagnostics)
             .Concat(classificationEvidence)
             .Concat(additionalDiagnostics ?? Array.Empty<string>())
+            .Concat(CreateAssetDiagnostics("Source asset", sourceAssetReferences))
             .Concat(new[]
             {
                 $"Preview only: extraction writers are not available in the review preview.",
@@ -265,6 +270,7 @@ public sealed class ReviewPreviewService
                 RawHtml = rawHtml,
                 Diagnostics = string.Join("\n", diagnostics),
                 DiagnosticItems = diagnostics,
+                SourceAssetReferences = sourceAssetReferences,
                 SourceStatus = "Verified",
                 ClassificationKind = analysis.Classification.Kind.ToString(),
                 Disposition = analysis.Disposition.Kind.ToString(),
@@ -296,6 +302,7 @@ public sealed class ReviewPreviewService
             })
             .Concat(converted.Sanitization.Decisions.Select(decision =>
                 $"Sanitization decision: {decision.Category}/{decision.Signal}: {decision.Description}"))
+            .Concat(CreateAssetDiagnostics("Preview asset", converted.AssetReferences))
             .ToArray();
         var sanitizationLossCount = GetLossCount(
             converted.LossLedger,
@@ -312,6 +319,14 @@ public sealed class ReviewPreviewService
                     $"{converterLossCount} after conversion; manual review is required.")
                 .ToArray();
         }
+        var assetRequiresReview = converted.AssetReferences.Any(asset =>
+            asset.Status is AssetReferenceStatus.LocalMissing or AssetReferenceStatus.Malformed);
+        if (assetRequiresReview)
+        {
+            diagnostics = diagnostics
+                .Append("Missing or malformed image assets require review.")
+                .ToArray();
+        }
 
         return new ReviewPreview
         {
@@ -323,6 +338,8 @@ public sealed class ReviewPreviewService
             Diagnostics = string.Join("\n", diagnostics),
             DiagnosticItems = diagnostics,
             LossLedger = converted.LossLedger.ToArray(),
+            AssetReferences = converted.AssetReferences.ToArray(),
+            SourceAssetReferences = sourceAssetReferences,
             SourceStatus = "Verified",
             ClassificationKind = analysis.Classification.Kind.ToString(),
             Disposition = analysis.Disposition.Kind.ToString(),
@@ -333,12 +350,46 @@ public sealed class ReviewPreviewService
             PreviewRequiresReview = analysis.Completeness.Status != "complete" ||
                                     contextRequiresReview ||
                                     loaded.RequiresReview ||
-                                    conversionLossRequiresReview,
+                                    conversionLossRequiresReview ||
+                                    assetRequiresReview,
             CompletenessStatus = analysis.Completeness.Status,
             EncodingEvidence = loaded.EncodingEvidence,
             ReplacementCharacterCount = loaded.ReplacementCharacterCount,
             EncodingRequiresReview = loaded.RequiresReview
         };
+    }
+
+    private static AssetReferenceEvidence[] GetSourceAssetReferences(
+        HtmlDocumentLoadResult loaded,
+        string sourceRoot)
+    {
+        if (loaded.Document is not IHtmlDocument document ||
+            string.IsNullOrWhiteSpace(loaded.AbsoluteSourcePath))
+        {
+            return Array.Empty<AssetReferenceEvidence>();
+        }
+
+        var resolver = new AssetReferenceResolver();
+        return resolver.Resolve(document, new AssetResolutionContext
+        {
+            SourceRoot = sourceRoot,
+            SourceHtmlPath = loaded.AbsoluteSourcePath
+        }).ToArray();
+    }
+
+    private static string[] CreateAssetDiagnostics(
+        string scope,
+        IEnumerable<AssetReferenceEvidence> assetReferences)
+    {
+        var diagnostics = assetReferences
+            .GroupBy(asset => asset.ToDiagnosticString(), StringComparer.Ordinal)
+            .Select(group =>
+                $"{scope}: {group.Key}" +
+                (group.Count() > 1 ? $" (repeated {group.Count()} times)" : ""))
+            .ToArray();
+        return diagnostics.Length == 0
+            ? new[] { $"{scope}: no image references found." }
+            : diagnostics;
     }
 
     private static IReadOnlyList<string> CreateEncodingDiagnostics(HtmlDocumentLoadResult loaded)
