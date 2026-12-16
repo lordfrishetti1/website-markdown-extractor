@@ -1,3 +1,6 @@
+using AngleSharp.Html.Dom;
+using AngleSharp.Html.Parser;
+using WebsiteMarkdownExtractor.Markdown;
 using WebsiteMarkdownExtractor.Reporting;
 
 namespace WebsiteMarkdownExtractor.Tests.Reporting;
@@ -139,5 +142,40 @@ public sealed class OutputQualityValidatorTests
         var result = _validator.Validate(output);
 
         Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void ReconstructedHistoricalStructureProducesValidMarkdownOutput()
+    {
+        var document = (IHtmlDocument)new HtmlParser().ParseDocument("""
+            <center><b><font size="+2">SERMON TITLE</font></b></center>
+            <p><font size="5">I. The First Section:</font></p>
+            <blockquote><blockquote><pre>
+            <b><u>INTRODUCTION</u></b>
+            1. He <b>kept </b>doing good, and <a href="/page">the word </a>continues.
+               a. The nested point remains beneath the first point.
+            2. A second point remains separate.
+            </pre></blockquote></blockquote>
+            <blockquote>This is a genuine quotation preserved verbatim.</blockquote>
+            """);
+        var markdown = new MarkdownConverter().Convert(document);
+        var output =
+            "---\n" +
+            "title: \"A Historical Sermon\"\n" +
+            "source_site: \"example.org\"\n" +
+            "source_html: \"sermons/history.html\"\n" +
+            "output_fingerprint: \"" + new string('c', 64) + "\"\n" +
+            "---\n\n" +
+            markdown;
+
+        var result = _validator.Validate(output);
+
+        Assert.True(result.IsValid, string.Join(Environment.NewLine, result.Diagnostics));
+        Assert.DoesNotContain(result.Diagnostics, diagnostic =>
+            diagnostic.Signal is "suspicious-emphasis" or "invalid-heading-depth" or
+                "unterminated-code-fence");
+        Assert.Contains("He **kept** doing good", markdown);
+        Assert.Contains("   - a. The nested point", markdown);
+        Assert.Contains("> This is a genuine quotation", markdown);
     }
 }

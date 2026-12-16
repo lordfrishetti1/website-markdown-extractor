@@ -18,22 +18,16 @@ public sealed class StructuralFidelityService
         var evidence = new List<string>();
         var issues = 0;
         var observed = 0;
+        var historicalHeadings = HistoricalStructureHeuristics.FindPresentationHeadings(document);
 
-        AddElementEvidence(
-            document,
-            markdown,
-            "heading",
-            "h1, h2, h3, h4, h5, h6",
-            CountMarkdownHeadings(markdown),
-            evidence,
-            ref observed,
-            ref issues);
+        AddHeadingEvidence(document, markdown, historicalHeadings, evidence, ref observed, ref issues);
 
-        AddElementEvidence(
-            document,
-            markdown,
+        var paragraphCount = document.QuerySelectorAll("p")
+            .Count(paragraph => !historicalHeadings.Any(candidate =>
+                ReferenceEquals(candidate.Element, paragraph)));
+        AddCountEvidence(
             "paragraph",
-            "p",
+            paragraphCount,
             CountMarkdownParagraphBoundaries(markdown),
             evidence,
             ref observed,
@@ -49,11 +43,11 @@ public sealed class StructuralFidelityService
             ref observed,
             ref issues);
 
-        AddElementEvidence(
-            document,
-            markdown,
+        var trueBlockquoteCount = document.QuerySelectorAll("blockquote")
+            .Count(element => !HistoricalStructureHeuristics.IsLegacyOutlineIndentationBlockquote(element));
+        AddCountEvidence(
             "blockquote",
-            "blockquote",
+            trueBlockquoteCount,
             CountMarkdownBlockquotes(markdown),
             evidence,
             ref observed,
@@ -70,17 +64,34 @@ public sealed class StructuralFidelityService
             ref issues,
             missingAllowed: true);
 
-        AddElementEvidence(
-            document,
-            markdown,
+        var preformattedCount = document.QuerySelectorAll("pre")
+            .Count(element => !HistoricalStructureHeuristics.IsLegacyOutlinePreformatted(element));
+        AddCountEvidence(
             "preformatted",
-            "pre",
+            preformattedCount,
             CountMarkdownFences(markdown),
             evidence,
             ref observed,
             ref issues);
 
-        AddEmphasisEvidence(document, markdown, evidence, ref observed, ref issues);
+        var legacyOutlineItems = HistoricalStructureHeuristics.CountLegacyOutlineItems(document);
+        if (legacyOutlineItems > 0)
+        {
+            observed++;
+            var representedItems = CountMarkdownListLines(markdown) + CountMarkdownHeadings(markdown);
+            if (representedItems >= legacyOutlineItems)
+            {
+                evidence.Add($"legacy-outline:source-{legacyOutlineItems}:markdown-{representedItems}");
+            }
+            else
+            {
+                issues++;
+                evidence.Add(
+                    $"legacy-outline:source-{legacyOutlineItems}:markdown-{representedItems}:count-difference");
+            }
+        }
+
+        AddEmphasisEvidence(document, markdown, historicalHeadings, evidence, ref observed, ref issues);
 
         if (tables is not null)
         {
@@ -158,14 +169,74 @@ public sealed class StructuralFidelityService
         }
     }
 
-    private static void AddEmphasisEvidence(
+    private static void AddHeadingEvidence(
         IHtmlDocument document,
         string markdown,
+        IReadOnlyList<(IElement Element, int Level)> historicalHeadings,
         ICollection<string> evidence,
         ref int observed,
         ref int issues)
     {
-        var sourceCount = document.QuerySelectorAll("strong, b, em, i, sup, sub").Length;
+        var semanticCount = document.QuerySelectorAll("h1, h2, h3, h4, h5, h6").Length;
+        var historicalCount = historicalHeadings.Count;
+        var sourceCount = semanticCount + historicalCount;
+        if (sourceCount == 0)
+        {
+            return;
+        }
+
+        observed++;
+        var markdownCount = CountMarkdownHeadings(markdown);
+        if (markdownCount >= sourceCount)
+        {
+            evidence.Add(
+                $"heading:semantic-source-{semanticCount}:historical-source-{historicalCount}:markdown-{markdownCount}");
+        }
+        else
+        {
+            issues++;
+            evidence.Add(
+                $"heading:semantic-source-{semanticCount}:historical-source-{historicalCount}:" +
+                $"markdown-{markdownCount}:count-difference");
+        }
+    }
+
+    private static void AddCountEvidence(
+        string category,
+        int sourceCount,
+        int markdownCount,
+        ICollection<string> evidence,
+        ref int observed,
+        ref int issues)
+    {
+        if (sourceCount == 0)
+        {
+            return;
+        }
+
+        observed++;
+        if (markdownCount >= sourceCount)
+        {
+            evidence.Add($"{category}:source-{sourceCount}:markdown-{markdownCount}");
+        }
+        else
+        {
+            issues++;
+            evidence.Add($"{category}:source-{sourceCount}:markdown-{markdownCount}:count-difference");
+        }
+    }
+
+    private static void AddEmphasisEvidence(
+        IHtmlDocument document,
+        string markdown,
+        IReadOnlyList<(IElement Element, int Level)> historicalHeadings,
+        ICollection<string> evidence,
+        ref int observed,
+        ref int issues)
+    {
+        var sourceCount = document.QuerySelectorAll("strong, b, em, i, sup, sub")
+            .Count(element => !historicalHeadings.Any(heading =>
+                ReferenceEquals(heading.Element, element) || heading.Element.Contains(element)));
         if (sourceCount == 0)
             return;
 

@@ -126,6 +126,43 @@ public sealed class StructuralFidelityServiceTests
             evidence.StartsWith("paragraph:", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void HistoricalHeadingsAndIndentedOutlineAreMeasuredSeparatelyFromQuotesAndPre()
+    {
+        var document = Parse("""
+            <html><body>
+              <center><font size="6">CHURCH HISTORY: III</font></center>
+              <p><font size="5">I. The Sacraments:</font></p>
+              <blockquote><blockquote><pre>
+            <b>"THE FIRST EPISTLE"</b>
+            <b><u>INTRODUCTION</u></b>
+            1. This first outline point retains its wrapped continuation
+               without changing any source wording.
+               a. A nested outline point remains nested and readable.
+            2. This second outline point remains separate.
+              </pre></blockquote></blockquote>
+              <blockquote>A genuine quoted passage remains a blockquote.</blockquote>
+            </body></html>
+            """);
+        var converter = new MarkdownConverter();
+        var markdown = converter.Convert(document);
+
+        var result = new StructuralFidelityService().Evaluate(
+            document,
+            markdown,
+            converter.TableConversions);
+
+        Assert.Equal("preserved", result.Status);
+        Assert.Contains(result.Evidence, evidence =>
+            evidence.StartsWith("heading:semantic-source-0:historical-source-4:", StringComparison.Ordinal));
+        Assert.Contains(result.Evidence, evidence =>
+            evidence.StartsWith("legacy-outline:", StringComparison.Ordinal));
+        Assert.Contains(result.Evidence, evidence =>
+            evidence.StartsWith("blockquote:source-1:markdown-1", StringComparison.Ordinal));
+        Assert.DoesNotContain(result.Evidence, evidence =>
+            evidence.StartsWith("preformatted:", StringComparison.Ordinal));
+    }
+
     private static IHtmlDocument Parse(string html) =>
         (IHtmlDocument)new HtmlParser().ParseDocument(html);
 }

@@ -2,7 +2,7 @@
 
 **Workstream:** `REAL-WORLD-QA-CORRECTIONS`  
 **Plan:** [Real-World-QA-Correction-Plan-v1.1.md](./Real-World-QA-Correction-Plan-v1.1.md)  
-**Status:** WME-QA-01 through WME-QA-06 are **COMPLETE**; WME-QA-07 through WME-QA-09 are **NOT STARTED**.
+**Status:** WME-QA-01 through WME-QA-07 are **COMPLETE**; WME-QA-08 and WME-QA-09 are **NOT STARTED**.
 
 This document tracks the proposed QA-correction workstream only. It does not replace or modify the main v1.1 implementation status or the confidence-model status. Existing implementation milestones 32–44 and confidence-model milestones 45–49 remain **COMPLETE**. Confidence-model Milestone 50 remains **IN PROGRESS**; Milestone 51 remains **NOT STARTED/BLOCKED** pending Milestone 50's independent human-label and held-out metric gates.
 
@@ -18,7 +18,7 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 | WME-QA-04 | Separate article content, website furniture, and meaningful indexes | P1 | WME-QA-02, WME-QA-03 | 5, 7, 9, 10, 11, 12, 16, 22, 49 | COMPLETE |
 | WME-QA-05 | Preserve meaningful tables and flatten only verified layout | P1 | WME-QA-02, WME-QA-04 | 5, 9, 30 | COMPLETE |
 | WME-QA-06 | Resolve image purpose and missing-asset evidence | P1 | WME-QA-04; table interaction with WME-QA-05 | 5, 11, 16, 49 | COMPLETE |
-| WME-QA-07 | Reconstruct historical headings, outlines, quotations, and Markdown | P1 | WME-QA-01, WME-QA-04, WME-QA-05 | 4, 7, 16, 22, 37, 49, 51 | NOT STARTED |
+| WME-QA-07 | Reconstruct historical headings, outlines, quotations, and Markdown | P1 | WME-QA-01, WME-QA-04, WME-QA-05 | 4, 7, 16, 22, 37, 49, 51 | COMPLETE |
 | WME-QA-08 | Separate title, author/date/category, and article body | P2 | WME-QA-01, WME-QA-02, WME-QA-07 | 51 | NOT STARTED |
 | WME-QA-09 | Reconstruct educational questionnaires safely | P2 | WME-QA-02, WME-QA-04, WME-QA-05 | 30 | NOT STARTED |
 
@@ -99,13 +99,22 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 - **Read-only real-world validation:** Verified both assigned rows and source hashes against `docs/Confidence-Calibration-Sample-v1.1.json` (tuning split): Sample 11 `L:\999 - Websites\CoC\jimmcguiggan_com\93.htm` matched `3db8296e774938ef8675c2b12bc754edff9f0ee5c8fb9e982a7dffc4621cec6e`; Sample 5 `L:\999 - Websites\CoC\ds-churchofchrist_org\answer_world.html` matched `79376aa4145c9741092848bdaadc5bf3ca4eb6f4dafa17444fabf93fd5c07124`. Read-only `explain` and the local review-preview API confirmed Sample 11 has three local assets, including two navigation-linked home/back controls; Sample 5 has 98 source image references (74 local-found, 24 explicit decorative spacers), including 12 linked menu images correctly recognized from rollover/table context and retaining their alt text in source evidence. Neither sample has missing, remote, malformed, or unsafe references. Both previews reported Verified/Ready with complete accepted previews; source asset diagnostics were exposed separately, and the selected content contained no image references or retained navigation labels. Post-preview source fingerprints still matched the manifest. No review records were saved.
 - **Remaining limitations:** The assigned samples contain no missing local or remote asset outcomes; those cases are covered by synthetic regressions. Sample 5's accepted content region contains no images, while its source-level image evidence remains available in review diagnostics. This milestone does not copy or rewrite source assets.
 - **Safety:** No archived HTML, image assets, production Markdown, calibration manifest, or human review labels were modified. No production extraction or confidence/disposition change was performed.
-- **Acceptance:** All WME-QA-06 acceptance criteria passed. Stop here; do not begin WME-QA-07 or confidence-model Milestone 51.
+- **Acceptance:** All WME-QA-06 acceptance criteria passed; the milestone is complete.
 
 ### WME-QA-07 — Reconstruct historical headings, outlines, quotations, and Markdown
 
-- **Status:** NOT STARTED
-- **Completion evidence:** None.
-- **Blockers:** WME-QA-01, WME-QA-04, and WME-QA-05.
+- **Status:** COMPLETE.
+- **Confirmed root cause:** Historical pages use presentation-only heading cues (font size, centering, bold/uppercase text) and nested `<blockquote>` wrappers around `<pre>` outlines. The converter treated those wrappers as genuine quotations and the outline as code, while trimming inline emphasis/link content discarded whitespace at formatting boundaries. Structural fidelity diagnostics did not account for reconstructed headings or layout wrappers.
+- **Correction implemented:** Added conservative, shared historical-structure detection that excludes linked text from heading promotion, reconstructs evidenced headings and legacy nested outlines, unwraps only outline-qualified indentation blockquotes, and retains genuine quotations and ordinary preformatted code. Inline code, emphasis, and link serialization now preserves surrounding whitespace. Structural-fidelity evidence recognizes reconstructed headings/outlines and does not count layout wrappers as quotations or code.
+- **Files changed for this milestone:** `src/WebsiteMarkdownExtractor/Markdown/HistoricalStructureHeuristics.cs`, `Markdown/MarkdownConverter.cs`, `Discovery/StructuralFidelityService.cs`, `tests/WebsiteMarkdownExtractor.Tests/Markdown/MarkdownConverterTests.cs`, `tests/WebsiteMarkdownExtractor.Tests/Reporting/StructuralFidelityServiceTests.cs`, `tests/WebsiteMarkdownExtractor.Tests/Reporting/OutputQualityValidatorTests.cs`, and this status document.
+- **Regression coverage:** Synthetic tests assert exact heading/list/quotation wording, preserve nested outline hierarchy and genuine blockquotes, avoid promoting centered prose or linked headings, preserve whitespace around inline formatting, distinguish valid thematic breaks, and validate reconstructed Markdown output. Focused converter/structure/output-quality tests passed **84/84**.
+- **Release validation:** The Release solution build succeeded with **0 warnings and 0 errors**. The complete Release test suite passed **630/630**, including existing dry-run/extract parity and safe-rerun coverage. `git diff --check` passed.
+- **Read-only real-world validation:** Release review previews were checked for assigned tuning Samples 4, 22, 37, and 49. All four source identities were Verified; post-preview SHA-256 values matched the manifest: Sample 4 `760e4c0e13d2ad2872b4011c75b463952cede396cff56d0eccdb9ea6794e4e05`, Sample 22 `8c640f09d8e418b9a2eca47d8c9c72e62449ec1be3ac0d276fdc7e6aff92b486`, Sample 37 `647a904104ad254bee9907f36cf0537469dc7dc8e8c8481c9efda12896950e71`, and Sample 49 `04e1c9c28d203ac8d1ca0cb90d105d0a30463440eac832aadba0e5a7f6497dfc`. The previews reconstructed headings on Samples 4, 22, 37, and 49; Sample 22's nested outline no longer renders as blockquotes or a code fence; Sample 49 preserves the space in “kept doing.” All four reported complete retention with zero candidate-selection, sanitization, and converter omitted-word counts.
+- **Review-interface validation:** Opened the Release review interface in a browser. It initialized on tuning Sample 1 and its Next control advanced to Sample 2. Real-world validation used read-only preview requests only; no review judgment was saved.
+- **Remaining limitations:** Samples 22 and 37 continue to request human review because of existing site-template/encoding-context or page-confidence diagnostics; both remain Ready with complete content and zero conversion losses. This milestone does not suppress those diagnostics or change confidence/disposition policy.
+- **Safety:** No archived HTML, production Markdown, calibration manifest, confidence weights/thresholds, page-disposition logic, or human labels were changed. No production extraction was performed.
+- **Acceptance:** All WME-QA-07 acceptance criteria passed. WME-QA-08 and WME-QA-09 were not started; confidence-model Milestone 50 remains **IN PROGRESS** and Milestone 51 remains **NOT STARTED/BLOCKED**.
+- **Blockers:** None.
 - **Stop conditions:** Do not rewrite wording, infer headings without evidence, or remove genuine quotations to correct false quote markers.
 
 ### WME-QA-08 — Separate title, author/date/category, and article body
@@ -135,5 +144,6 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 - **WME-QA-04 validation:** Four assigned tuning samples matched their calibration-manifest SHA-256 fingerprints after read-only explain validation. Focused boilerplate regressions passed **16/16**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **613/613**. No production outputs or source files were modified.
 - **WME-QA-05 validation:** Three assigned tuning samples matched their calibration-manifest SHA-256 fingerprints after read-only table/pipeline validation. Focused table regressions passed **87/87**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **618/618**. Samples 5 and 9 had accepted previews with table content preserved; Sample 30 remained `NeedsReview` with no accepted Markdown. No production outputs or source files were modified.
 - **WME-QA-06 validation:** Focused asset/converter/review-preview regressions passed **77/77**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **624/624**. Samples 5 and 11 matched their tuning-manifest identities and post-preview SHA-256 fingerprints. WME-QA-06 is **COMPLETE**.
-- **Next QA milestone:** WME-QA-07 — Reconstruct historical headings, outlines, quotations, and Markdown. It remains **NOT STARTED**; it is identified but was not started in this session.
+- **WME-QA-07 validation:** Focused converter/structure/output-quality regressions passed **84/84**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **630/630**. Samples 4, 22, 37, and 49 matched their tuning-manifest SHA-256 fingerprints after Release preview validation. WME-QA-07 is **COMPLETE**.
+- **Next QA milestone:** WME-QA-08 — Separate title, author/date/category, and article body. It remains **NOT STARTED**; it is identified but was not started in this session.
 

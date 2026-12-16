@@ -22,6 +22,7 @@ public sealed class MarkdownConverter
     private string _missingImageAction = "preserve";
     private bool _preserveImages = true;
     private int _tableCellDepth;
+    private int _suppressHistoricalHeadingDetection;
 
     /// <summary>
     /// Gets information about tables that were retained as HTML due to complexity.
@@ -53,6 +54,7 @@ public sealed class MarkdownConverter
         _tableConversions.Clear();
         _assetReferences.Clear();
         _tableCellDepth = 0;
+        _suppressHistoricalHeadingDetection = 0;
         _assetContext = assetContext;
         _missingImageAction = string.IsNullOrWhiteSpace(missingImageAction)
             ? "preserve"
@@ -100,6 +102,11 @@ public sealed class MarkdownConverter
 
         var element = (IElement)node;
         var tagName = element.TagName.ToUpperInvariant();
+        if (_suppressHistoricalHeadingDetection == 0 &&
+            HistoricalStructureHeuristics.TryGetPresentationHeadingLevel(element, out var headingLevel))
+        {
+            return ConvertHistoricalHeading(element, headingLevel);
+        }
 
         return tagName switch
         {
@@ -135,7 +142,7 @@ public sealed class MarkdownConverter
 
     private string ConvertHeading(IElement element, int level)
     {
-        var content = ConvertChildren(element).Trim();
+        var content = ConvertChildrenWithoutHistoricalHeading(element).Trim();
         if (string.IsNullOrWhiteSpace(content))
         {
             return string.Empty;
@@ -148,6 +155,31 @@ public sealed class MarkdownConverter
 
         var hashes = new string('#', level);
         return $"\n{hashes} {content}\n";
+    }
+
+    private string ConvertHistoricalHeading(IElement element, int level)
+    {
+        var content = ConvertChildrenWithoutHistoricalHeading(element).Trim();
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return string.Empty;
+        }
+
+        var hashes = new string('#', level);
+        return $"\n{hashes} {content}\n";
+    }
+
+    private string ConvertChildrenWithoutHistoricalHeading(IElement element)
+    {
+        _suppressHistoricalHeadingDetection++;
+        try
+        {
+            return ConvertChildren(element);
+        }
+        finally
+        {
+            _suppressHistoricalHeadingDetection--;
+        }
     }
 
     private string ConvertParagraph(IElement element)
@@ -163,11 +195,16 @@ public sealed class MarkdownConverter
             return content;
         }
 
-        return $"\n{content}\n";
+        return $"\n{NormalizeLegacyOutline(content)}\n";
     }
 
     private string ConvertBlockquote(IElement element)
     {
+        if (HistoricalStructureHeuristics.IsLegacyOutlineIndentationBlockquote(element))
+        {
+            return ConvertChildren(element);
+        }
+
         var content = ConvertChildren(element).Trim();
         if (string.IsNullOrWhiteSpace(content))
         {
@@ -345,6 +382,11 @@ public sealed class MarkdownConverter
 
     private string ConvertPreformatted(IElement element)
     {
+        if (HistoricalStructureHeuristics.IsLegacyOutlinePreformatted(element))
+        {
+            return $"\n{NormalizeLegacyOutline(ConvertChildren(element))}\n";
+        }
+
         var content = element.TextContent ?? string.Empty;
         if (string.IsNullOrWhiteSpace(content))
         {
@@ -365,35 +407,35 @@ public sealed class MarkdownConverter
             return ConvertChildren(element);
         }
 
-        var content = ConvertChildren(element).Trim();
+        var content = ConvertChildren(element);
         if (string.IsNullOrWhiteSpace(content))
         {
             return string.Empty;
         }
 
-        return $"`{content}`";
+        return WrapInlineContent(content, "`", "`");
     }
 
     private string ConvertStrong(IElement element)
     {
-        var content = ConvertChildren(element).Trim();
+        var content = ConvertChildren(element);
         if (string.IsNullOrWhiteSpace(content))
         {
             return string.Empty;
         }
 
-        return $"**{content}**";
+        return WrapInlineContent(content, "**", "**");
     }
 
     private string ConvertEmphasis(IElement element)
     {
-        var content = ConvertChildren(element).Trim();
+        var content = ConvertChildren(element);
         if (string.IsNullOrWhiteSpace(content))
         {
             return string.Empty;
         }
 
-        return $"*{content}*";
+        return WrapInlineContent(content, "*", "*");
     }
 
     private string ConvertSuperscript(IElement element)
@@ -416,10 +458,11 @@ public sealed class MarkdownConverter
             return string.Empty;
         }
 
-        var text = ConvertChildren(element).Trim();
+        var text = ConvertChildren(element);
+        var trimmedText = text.Trim();
 
         // Skip empty links or links without text
-        if (string.IsNullOrWhiteSpace(text))
+        if (string.IsNullOrWhiteSpace(trimmedText))
         {
             return string.Empty;
         }
@@ -436,7 +479,92 @@ public sealed class MarkdownConverter
         }
 
         // Preserve the original href as-is (relative or absolute)
-        return $"[{text}]({href})";
+        return WrapInlineContent(text, "[", $"]({href})");
+    }
+
+    private static string WrapInlineContent(string content, string prefix, string suffix)
+    {
+        var trimmed = content.Trim();
+        if (trimmed.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        var leadingWhitespaceLength = content.Length - content.TrimStart().Length;
+        var trailingWhitespaceLength = content.Length - content.TrimEnd().Length;
+        var trailingWhitespaceStart = content.Length - trailingWhitespaceLength;
+        return content[..leadingWhitespaceLength] +
+               prefix +
+               trimmed +
+               suffix +
+               content[trailingWhitespaceStart..];
+    }
+
+    private static string NormalizeLegacyOutline(string content)
+    {
+        var lines = content.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n')
+            .Split('\n');
+        var markerMatches = lines
+            .Select(line => Regex.Match(
+                line,
+                @"^(?<indent>[ \t\u00a0]*)(?<marker>\d{1,3}[.)]|[A-Za-z][.)])[ \t\u00a0]+(?<text>\S.*)$",
+                RegexOptions.CultureInvariant))
+            .Where(match => match.Success)
+            .ToArray();
+        if (markerMatches.Length < 3 ||
+            !markerMatches.Any(match => char.IsDigit(match.Groups["marker"].Value[0])) ||
+            !markerMatches.Any(match => char.IsLetter(match.Groups["marker"].Value[0])))
+        {
+            return content;
+        }
+
+        var normalized = new List<string>(lines.Length);
+        int? activeDepth = null;
+        foreach (var line in lines)
+        {
+            var match = Regex.Match(
+                line,
+                @"^(?<indent>[ \t\u00a0]*)(?<marker>\d{1,3}[.)]|[A-Za-z][.)])[ \t\u00a0]+(?<text>\S.*)$",
+                RegexOptions.CultureInvariant);
+            if (match.Success)
+            {
+                var marker = match.Groups["marker"].Value;
+                var text = match.Groups["text"].Value;
+                var sourceIndent = match.Groups["indent"].Value.Length;
+                var isNumeric = char.IsDigit(marker[0]);
+                var depth = isNumeric && sourceIndent < 4
+                    ? 0
+                    : Math.Clamp(sourceIndent / 4, 1, 3);
+                if (!isNumeric && sourceIndent < 4)
+                {
+                    depth = 1;
+                }
+
+                normalized.Add(depth == 0
+                    ? $"{marker} {text}"
+                    : $"{new string(' ', depth * 3)}- {marker} {text}");
+                activeDepth = depth;
+                continue;
+            }
+
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                normalized.Add(string.Empty);
+                continue;
+            }
+
+            if (activeDepth is not null && !line.TrimStart().StartsWith('#'))
+            {
+                normalized.Add($"{new string(' ', (activeDepth.Value + 1) * 3)}{line.TrimStart()}");
+                continue;
+            }
+
+            activeDepth = null;
+            normalized.Add(line);
+        }
+
+        return string.Join("\n", normalized);
     }
 
     private bool IsNavigationImageLink(IElement link, string? href)

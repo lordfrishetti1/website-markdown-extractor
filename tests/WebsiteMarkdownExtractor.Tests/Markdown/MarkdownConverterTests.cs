@@ -935,6 +935,86 @@ public sealed class MarkdownConverterTests
     }
 
     [Fact]
+    public void Convert_HistoricalPresentationHeadings_UsesContextWithoutPromotingCenteredProse()
+    {
+        var doc = ParseHtml("""
+            <center>
+              <b><font size="+2">SERMON TITLE</font></b>
+              <p><b>Subtitle</b></p>
+            </center>
+            <p>Introduction remains ordinary prose.</p>
+            <p><font size="5">I. The First Section:</font></p>
+            <center><b>This is a complete centered sentence.</b></center>
+            <center><b><a href="/archive">Archive index</a></b></center>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("# SERMON TITLE", result);
+        Assert.Contains("## **Subtitle**", result);
+        Assert.Contains("## I. The First Section:", result);
+        Assert.Contains("This is a complete centered sentence.", result);
+        Assert.DoesNotContain("# **This is a complete centered sentence.", result);
+        Assert.DoesNotContain("# Archive index", result);
+        Assert.Equal(3, result.Split('\n').Count(line => line.StartsWith('#')));
+    }
+
+    [Fact]
+    public void Convert_LegacyPreformattedOutline_PreservesOutlineAndDoesNotInventQuotesOrCode()
+    {
+        var doc = ParseHtml("""
+            <blockquote>
+              <blockquote>
+                <pre><b>"THE FIRST EPISTLE"</b>
+            <b><u>INTRODUCTION</u></b>
+            1. First point continues
+               on the next source line
+               a. Nested first point
+               b. Nested second point
+            2. Second point</pre>
+              </blockquote>
+            </blockquote>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("INTRODUCTION", result);
+        Assert.Contains("1. First point continues", result);
+        Assert.Contains("on the next source line", result);
+        Assert.Contains("   - a. Nested first point", result);
+        Assert.Contains("   - b. Nested second point", result);
+        Assert.Contains("2. Second point", result);
+        Assert.DoesNotContain("> ", result);
+        Assert.DoesNotContain("```", result);
+    }
+
+    [Fact]
+    public void Convert_InlineFormatting_PreservesWhitespaceAtEmphasisAndLinkBoundaries()
+    {
+        var doc = ParseHtml("""
+            <p>He <b>kept </b>doing good, and <a href="/page">the word </a>continues.</p>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("He **kept** doing good, and [the word](/page) continues.", result);
+    }
+
+    [Fact]
+    public void Convert_HorizontalRuleBetweenParagraphs_RemainsAThematicBreak()
+    {
+        var doc = ParseHtml("<p>First paragraph.</p><hr><p>Second paragraph.</p>");
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("---", result);
+        Assert.True(result.IndexOf("First paragraph.", StringComparison.Ordinal) <
+                    result.IndexOf("---", StringComparison.Ordinal));
+        Assert.True(result.IndexOf("---", StringComparison.Ordinal) <
+                    result.IndexOf("Second paragraph.", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Convert_DoesNotPreserveJavascriptLinks()
     {
         var doc = ParseHtml("""
