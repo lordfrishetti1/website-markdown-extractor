@@ -274,6 +274,7 @@ public sealed class ExtractCommand
                         skipped.Author = planned.Metadata.Author;
                         skipped.PublicationDate = planned.Metadata.PublicationDate;
                         skipped.ModificationDate = planned.Metadata.ModificationDate;
+                        SetMetadataEvidence(skipped, planned);
                         skipped.DetectedLanguage = planned.Language.PrimaryLanguage.ToString();
                         skipped.MetadataConfidence = MetadataConfidenceToDouble(planned.Metadata.Confidence);
                         skipped.LanguageConfidence = planned.Language.Confidence;
@@ -318,6 +319,7 @@ public sealed class ExtractCommand
                         skipped.Author = planned.Metadata.Author;
                         skipped.PublicationDate = planned.Metadata.PublicationDate;
                         skipped.ModificationDate = planned.Metadata.ModificationDate;
+                        SetMetadataEvidence(skipped, planned);
                         skipped.DetectedLanguage = planned.Language.PrimaryLanguage.ToString();
                         skipped.MetadataConfidence = MetadataConfidenceToDouble(planned.Metadata.Confidence);
                         skipped.LanguageConfidence = planned.Language.Confidence;
@@ -348,6 +350,7 @@ public sealed class ExtractCommand
                         review.Author = planned.Metadata.Author;
                         review.PublicationDate = planned.Metadata.PublicationDate;
                         review.ModificationDate = planned.Metadata.ModificationDate;
+                        SetMetadataEvidence(review, planned);
                         review.DetectedLanguage = planned.Language.PrimaryLanguage.ToString();
                         review.MetadataConfidence = MetadataConfidenceToDouble(planned.Metadata.Confidence);
                         review.LanguageConfidence = planned.Language.Confidence;
@@ -419,6 +422,8 @@ public sealed class ExtractCommand
                             Date = planned.Metadata.PublicationDate,
                             PublicationDate = planned.Metadata.PublicationDate,
                             ModificationDate = planned.Metadata.ModificationDate,
+                            OriginalDateText = planned.Metadata.OriginalDateText,
+                            Category = planned.Metadata.Category,
                             Language = planned.Language.PrimaryLanguage == DetectedPrimaryLanguage.Unknown
                                 ? null
                                 : planned.Language.PrimaryLanguage.ToString(),
@@ -537,6 +542,7 @@ public sealed class ExtractCommand
                         success.Author = planned.Metadata.Author;
                         success.PublicationDate = planned.Metadata.PublicationDate;
                         success.ModificationDate = planned.Metadata.ModificationDate;
+                        SetMetadataEvidence(success, planned);
                         success.DetectedLanguage = planned.Language.PrimaryLanguage.ToString();
                         success.MetadataConfidence = MetadataConfidenceToDouble(planned.Metadata.Confidence);
                         success.LanguageConfidence = planned.Language.Confidence;
@@ -556,10 +562,15 @@ public sealed class ExtractCommand
                                 $"{table.Action}:{table.Kind}:{table.Confidence:F2}:{string.Join("|", table.Evidence)}")
                             .ToArray();
                         success.OutputQualityValid = quality.IsValid;
-                        success.OutputQualityRequiresReview = quality.RequiresReview;
+                        success.OutputQualityRequiresReview =
+                            quality.RequiresReview || planned.Metadata.RequiresReview;
                         success.OutputQualityDiagnostics = quality.Diagnostics
                             .Select(diagnostic =>
                                 $"{(diagnostic.IsError ? "error" : "review")}:{diagnostic.Category}/{diagnostic.Signal}: {diagnostic.Description}")
+                            .Concat(planned.Metadata.Evidence
+                                .Where(item => item.Confidence == MetadataConfidenceCategory.Low)
+                                .Select(item =>
+                                    $"review:metadata/{item.Signal}: {item.Description}"))
                             .ToArray();
                         if (success.SanitizationDecisions.Count > 0)
                         {
@@ -1109,6 +1120,10 @@ public sealed class ExtractCommand
             Author = entry.Author,
             PublicationDate = entry.PublicationDate,
             ModificationDate = entry.ModificationDate,
+            OriginalDateText = entry.OriginalDateText,
+            Category = entry.Category,
+            TitleEvidence = entry.TitleEvidence,
+            MetadataEvidence = entry.MetadataEvidence,
             DetectedLanguage = entry.DetectedLanguage,
             MetadataConfidence = entry.MetadataConfidence,
             LanguageConfidence = entry.LanguageConfidence,
@@ -1139,6 +1154,20 @@ public sealed class ExtractCommand
             DispositionReason = entry.ConfidenceModel?.DispositionReason,
             ProcessingState = entry.ConfidenceModel?.ProcessingState
         };
+    }
+
+    private static void SetMetadataEvidence(
+        PerSiteManifestPageEntry entry,
+        PageExtractionAnalysis analysis)
+    {
+        entry.Category = analysis.Metadata.Category;
+        entry.OriginalDateText = analysis.Metadata.OriginalDateText;
+        entry.TitleEvidence = analysis.Title.Evidence
+            .Select(item => $"{item.Source}: {item.Description}")
+            .ToArray();
+        entry.MetadataEvidence = analysis.Metadata.Evidence
+            .Select(item => $"{item.Category}/{item.Signal}/{item.Confidence}: {item.Description}")
+            .ToArray();
     }
 
     private static IReadOnlyDictionary<string, int> ReportTotals(

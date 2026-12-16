@@ -148,6 +148,11 @@ public sealed class ExplainCommand
                     page.Document,
                     pageConfiguration,
                     discoveredTemplate);
+            if (candidates is null)
+            {
+                throw new InvalidOperationException(
+                    $"Page '{page.SourceRelativePath}' has no parsed document for explanation.");
+            }
 
             var classification = _errorClassifier.Classify(
                 page.SourceRelativePath,
@@ -314,6 +319,9 @@ public sealed class ExplainCommand
                     .ToArray() ?? Array.Empty<string>(),
                 SelectedTitle = title.Title,
                 TitleSource = title.Source.ToString(),
+                TitleEvidence = title.Evidence
+                    .Select(item => $"{item.Source}: {item.Description}")
+                    .ToArray(),
                 ExcludedElements = pageConfiguration.Profile.ExcludeSelectors.Value
                     .ToArray(),
                 BoilerplateDecisions = boilerplate.Decisions
@@ -324,13 +332,19 @@ public sealed class ExplainCommand
                 SanitizationDecisions = Array.Empty<string>(),
                 OutputQualityValid = true,
                 OutputQualityRequiresReview = classification.RequiresReview ||
-                                           candidates.NeedsReview ||
+                                           candidates!.NeedsReview ||
                                            language.RequiresReview ||
-                                           boilerplate.RequiresReview,
+                                           boilerplate.RequiresReview ||
+                                           metadata.RequiresReview,
                 OutputQualityDiagnostics = qualityDiagnostics,
                 Author = metadata.Author,
                 PublicationDate = metadata.PublicationDate,
                 ModificationDate = metadata.ModificationDate,
+                OriginalDateText = metadata.OriginalDateText,
+                Category = metadata.Category,
+                MetadataEvidence = metadata.Evidence
+                    .Select(item => $"{item.Category}/{item.Signal}/{item.Confidence}: {item.Description}")
+                    .ToArray(),
                 DetectedLanguage = language.PrimaryLanguage.ToString(),
                 MissingImages = assetEvidence
                     .Where(item => item.StartsWith("LocalMissing:", StringComparison.Ordinal) ||
@@ -594,6 +608,14 @@ public sealed class ExplainCommand
         output.WriteLine($"Author: {explanation.Author ?? "(none)"}");
         output.WriteLine($"Publication date: {explanation.PublicationDate ?? "(none)"}");
         output.WriteLine($"Modification date: {explanation.ModificationDate ?? "(none)"}");
+        output.WriteLine($"Original date text: {explanation.OriginalDateText ?? "(none)"}");
+        output.WriteLine($"Category: {explanation.Category ?? "(none)"}");
+        output.WriteLine("Title evidence:");
+        foreach (var evidence in explanation.TitleEvidence)
+            output.WriteLine($"  - {evidence}");
+        output.WriteLine("Metadata evidence:");
+        foreach (var evidence in explanation.MetadataEvidence)
+            output.WriteLine($"  - {evidence}");
         output.WriteLine($"Detected language: {explanation.DetectedLanguage ?? "(unknown)"}");
         output.WriteLine("Missing images:");
         foreach (var missing in explanation.MissingImages)

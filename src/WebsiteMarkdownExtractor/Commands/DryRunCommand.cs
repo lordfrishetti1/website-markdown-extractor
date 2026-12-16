@@ -350,6 +350,12 @@ public sealed class DryRunCommand
                         Author = analysis?.Metadata.Author,
                         PublicationDate = analysis?.Metadata.PublicationDate,
                         ModificationDate = analysis?.Metadata.ModificationDate,
+                        OriginalDateText = analysis?.Metadata.OriginalDateText,
+                        Category = analysis?.Metadata.Category,
+                        TitleEvidence = analysis?.TitleEvidence ?? Array.Empty<string>(),
+                        MetadataEvidence = analysis?.Metadata.Evidence
+                            .Select(item => $"{item.Category}/{item.Signal}/{item.Confidence}: {item.Description}")
+                            .ToArray() ?? Array.Empty<string>(),
                         DetectedLanguage = analysis?.Language.PrimaryLanguage.ToString(),
                         SanitizationDecisions = Array.Empty<string>(),
                         TableConversions = Array.Empty<string>(),
@@ -358,8 +364,11 @@ public sealed class DryRunCommand
                                 $"{decision.Disposition}:{decision.Confidence}:{decision.ElementPath}")
                             .ToArray() ?? Array.Empty<string>(),
                         OutputQualityValid = true,
-                        OutputQualityRequiresReview = false,
-                        OutputQualityDiagnostics = Array.Empty<string>(),
+                        OutputQualityRequiresReview = analysis?.Metadata.RequiresReview == true,
+                        OutputQualityDiagnostics = analysis?.Metadata.Evidence
+                            .Where(item => item.Confidence == MetadataConfidenceCategory.Low)
+                            .Select(item => $"review:metadata/{item.Signal}: {item.Description}")
+                            .ToArray() ?? Array.Empty<string>(),
                         Warnings = warnings,
                         ConfidenceModel = ConfidenceModelFactory.Create(
                             analysis?.Confidence,
@@ -400,6 +409,12 @@ public sealed class DryRunCommand
                         Author = analysis?.Metadata.Author,
                         PublicationDate = analysis?.Metadata.PublicationDate,
                         ModificationDate = analysis?.Metadata.ModificationDate,
+                        OriginalDateText = analysis?.Metadata.OriginalDateText,
+                        Category = analysis?.Metadata.Category,
+                        TitleEvidence = analysis?.TitleEvidence ?? Array.Empty<string>(),
+                        MetadataEvidence = analysis?.Metadata.Evidence
+                            .Select(item => $"{item.Category}/{item.Signal}/{item.Confidence}: {item.Description}")
+                            .ToArray() ?? Array.Empty<string>(),
                         DetectedLanguage = analysis?.Language.PrimaryLanguage.ToString(),
                         SanitizationDecisions = Array.Empty<string>(),
                         TableConversions = Array.Empty<string>(),
@@ -408,8 +423,11 @@ public sealed class DryRunCommand
                                 $"{decision.Disposition}:{decision.Confidence}:{decision.ElementPath}")
                             .ToArray() ?? Array.Empty<string>(),
                         OutputQualityValid = true,
-                        OutputQualityRequiresReview = false,
-                        OutputQualityDiagnostics = Array.Empty<string>(),
+                        OutputQualityRequiresReview = analysis?.Metadata.RequiresReview == true,
+                        OutputQualityDiagnostics = analysis?.Metadata.Evidence
+                            .Where(item => item.Confidence == MetadataConfidenceCategory.Low)
+                            .Select(item => $"review:metadata/{item.Signal}: {item.Description}")
+                            .ToArray() ?? Array.Empty<string>(),
                         Warnings = warnings,
                         FailureDetails = rerunDecision.Action == RerunAction.RequiresReview
                             ? rerunDecision.Reason
@@ -736,6 +754,9 @@ public sealed class DryRunCommand
                 confidence,
                 template?.TemplateId,
                 title.Source.ToString(),
+                title.Evidence
+                    .Select(item => $"{item.Source}: {item.Description}")
+                    .ToArray(),
                 pageConfiguration.MatchingRules.FirstOrDefault()
                     ?? pageConfiguration.Profile.ContentSelectors.Source,
                 contentMethod,
@@ -758,6 +779,7 @@ public sealed class DryRunCommand
         double Confidence,
         string? TemplateId,
         string TitleSource,
+        IReadOnlyList<string> TitleEvidence,
         string? MatchedRuleProfile,
         string ContentSelectorOrMethod,
         string ErrorPageStatus,

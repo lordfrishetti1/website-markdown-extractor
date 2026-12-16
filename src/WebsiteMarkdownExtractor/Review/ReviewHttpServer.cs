@@ -352,7 +352,7 @@ public sealed class ReviewHttpServer
 </style></head><body><header><div class='meta' id='meta'></div><div class='actions'>
 <button id='prev'>Previous</button><button id='next'>Next</button><button id='save'>Save</button><button id='saveNext' class='primary'>Save and Next</button><button id='skip'>Skip</button>
 <button id='theme'>Theme</button></div></header>
-<main><div class='tabs'><button class='active' data-view='rendered'>Rendered</button><button data-view='raw'>Raw HTML / Markdown</button><button data-view='diagnostics'>Diagnostics</button><button data-view='metadata'>Source metadata</button></div>
+<main><div class='tabs'><button class='active' data-view='rendered'>Rendered</button><button data-view='raw'>Raw HTML / Markdown</button><button data-view='diagnostics'>Diagnostics</button><button data-view='metadata'>Title &amp; metadata</button></div>
 <div class='review-layout'><section class='panel' id='left'></section><section class='panel' id='right'></section></div>
 <div class='form'><div class='grid' id='judgments'></div><label><b>Overall verdict</b></label><div id='verdict'></div>
 <label><b>Review notes</b><textarea id='notes'></textarea></label><div class='queue'><span id='progress'></span> &nbsp; Filter <select id='filter'><option>Unreviewed</option><option>Reviewed</option><option>Failed</option><option>Unsure</option></select> <span id='stale'></span></div></div></main>

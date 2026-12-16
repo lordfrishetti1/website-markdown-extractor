@@ -20,9 +20,12 @@ public sealed class AuthorDateMetadataResult
     public string? Author { get; init; }
     public string? PublicationDate { get; init; }
     public string? ModificationDate { get; init; }
+    public string? Category { get; init; }
     public string? OriginalDateText { get; init; }
     public MetadataConfidenceCategory Confidence { get; init; }
     public bool RequiresReview { get; init; }
+    public bool HasArticleHeaderConflict { get; init; }
+    public bool CanSeparateHeaderMetadata { get; init; }
     public IReadOnlyList<MetadataEvidence> Evidence { get; init; } = Array.Empty<MetadataEvidence>();
 }
 

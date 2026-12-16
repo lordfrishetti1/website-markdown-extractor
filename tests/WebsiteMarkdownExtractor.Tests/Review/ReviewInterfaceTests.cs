@@ -150,6 +150,10 @@ public sealed class ReviewInterfaceTests
             Assert.Contains("data.review?.overall_verdict ||", script, StringComparison.Ordinal);
             Assert.Contains("data.preview.classificationKind", script, StringComparison.Ordinal);
             Assert.Contains("data.preview.diagnosticOnly", script, StringComparison.Ordinal);
+            Assert.Contains("Extracted metadata", script, StringComparison.Ordinal);
+            Assert.Contains("current.preview.titleEvidence", script, StringComparison.Ordinal);
+            Assert.Contains("current.preview.metadataEvidence", script, StringComparison.Ordinal);
+            Assert.Contains("current.preview.originalDateText", script, StringComparison.Ordinal);
         }
         finally
         {
@@ -304,6 +308,9 @@ public sealed class ReviewInterfaceTests
                 sourceRoot);
 
             Assert.True(preview.HasAcceptedExtractionPreview, string.Join("\n", preview.DiagnosticItems));
+            Assert.Equal("Historical map notes", preview.Title);
+            Assert.Equal("PrimaryDocumentH1", preview.TitleSource);
+            Assert.Empty(preview.MetadataEvidence);
             Assert.Contains("![Historic regional map](images/map.jpg)", preview.Markdown);
             Assert.Contains("A map showing the region and its main roads.", preview.Markdown);
             Assert.Contains("Missing church image", preview.Markdown);

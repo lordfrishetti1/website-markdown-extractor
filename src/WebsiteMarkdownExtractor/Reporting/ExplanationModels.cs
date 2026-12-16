@@ -20,6 +20,10 @@ public sealed class PageExplanation
     public string? Author { get; init; }
     public string? PublicationDate { get; init; }
     public string? ModificationDate { get; init; }
+    public string? OriginalDateText { get; init; }
+    public string? Category { get; init; }
+    public IReadOnlyList<string> TitleEvidence { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> MetadataEvidence { get; init; } = Array.Empty<string>();
     public string? DetectedLanguage { get; init; }
     public IReadOnlyList<string> MissingImages { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> AssetReferences { get; init; } = Array.Empty<string>();

@@ -100,6 +100,10 @@ public sealed class PerSiteManifestPageEntry
     public string? Author { get; set; }
     public string? PublicationDate { get; set; }
     public string? ModificationDate { get; set; }
+    public string? OriginalDateText { get; set; }
+    public string? Category { get; set; }
+    public IReadOnlyList<string> TitleEvidence { get; set; } = Array.Empty<string>();
+    public IReadOnlyList<string> MetadataEvidence { get; set; } = Array.Empty<string>();
     public string? DetectedLanguage { get; set; }
     public double? MetadataConfidence { get; set; }
     public double? LanguageConfidence { get; set; }

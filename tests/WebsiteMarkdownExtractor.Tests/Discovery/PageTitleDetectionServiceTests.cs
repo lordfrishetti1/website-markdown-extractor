@@ -1,5 +1,6 @@
 using WebsiteMarkdownExtractor.Configuration;
 using WebsiteMarkdownExtractor.Discovery;
+using WebsiteMarkdownExtractor.Review;
 using WebsiteMarkdownExtractor.Safety;
 
 namespace WebsiteMarkdownExtractor.Tests.Discovery;
@@ -174,6 +175,115 @@ public sealed class PageTitleDetectionServiceTests
 
         Assert.Equal("Original Archive: A Historical Account", result.Title);
         Assert.Equal(PageTitleSource.HtmlTitle, result.Source);
+    }
+
+    [Fact]
+    public async Task UsesStyledArticleHeaderAndSeparatesItFromTheMarkdownBody()
+    {
+        using var fixture = new TitleFixture();
+        fixture.WriteSource("church.org/articles/body.html", """
+            <!doctype html>
+            <html><head><title>Church Archive - Articles</title></head>
+            <body><main><article>
+              <div style="font-size:24px;font-weight:bold">A Member of The Body</div>
+              <div style="font-size:14px">
+                Tuesday, October 13, 2009 at 9:59AM<br>
+                Jeff Smith in Church Life
+              </div>
+              <div><p>The article body preserves its exact wording and meaningful details. It explains the historical subject with care, retaining every original phrase and the complete discussion for archive readers.</p></div>
+            </article></main></body></html>
+            """);
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var page = Assert.Single(pages);
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var pipeline = new PageExtractionPipeline();
+        var analysis = pipeline.Analyze(
+            page,
+            inventory,
+            pages,
+            templates,
+            new ExtractorConfiguration());
+        var sourcePath = Path.Combine(fixture.SourceRoot, "church.org", "articles", "body.html");
+        var sourceBytes = File.ReadAllBytes(sourcePath);
+        var converted = pipeline.Convert(
+            page,
+            analysis,
+            fixture.SourceRoot,
+            preserveImages: false,
+            missingImageAction: "keep");
+        var preview = new ReviewPreviewService().GenerateFromExtractionContext(
+            page,
+            inventory,
+            pages,
+            templates,
+            new ExtractorConfiguration(),
+            fixture.SourceRoot);
+
+        Assert.Equal("A Member of The Body", analysis.Title.Title);
+        Assert.Equal(PageTitleSource.ArticleHeader, analysis.Title.Source);
+        Assert.Contains("The article body preserves its exact wording and meaningful details.", converted.Markdown);
+        Assert.DoesNotContain("A Member of The Body", converted.Markdown);
+        Assert.DoesNotContain("Jeff Smith", converted.Markdown);
+        Assert.DoesNotContain("October 13, 2009", converted.Markdown);
+        Assert.Contains(converted.LossLedger, item =>
+            item.StartsWith("article-header-separated:title:", StringComparison.Ordinal));
+        Assert.Contains(converted.LossLedger, item =>
+            item.StartsWith("article-header-separated:metadata:", StringComparison.Ordinal));
+        Assert.Contains("The article body preserves its exact wording and meaningful details.", converted.SelectedContentHtml);
+        Assert.Equal("A Member of The Body", preview.Title);
+        Assert.Equal("Jeff Smith", preview.Author);
+        Assert.Equal("Tuesday, October 13, 2009 at 9:59AM", preview.PublicationDate);
+        Assert.Equal("Tuesday, October 13, 2009 at 9:59AM", preview.OriginalDateText);
+        Assert.Equal("Church Life", preview.Category);
+        Assert.Contains(preview.MetadataEvidence, item => item.Contains("article-header-category", StringComparison.Ordinal));
+        Assert.DoesNotContain("Jeff Smith", preview.Markdown);
+        Assert.Equal(sourceBytes, File.ReadAllBytes(sourcePath));
+    }
+
+    [Fact]
+    public async Task RetainsVisibleHeaderMetadataWhenItConflictsWithStructuredPublicationDate()
+    {
+        using var fixture = new TitleFixture();
+        fixture.WriteSource("church.org/articles/conflict.html", """
+            <!doctype html>
+            <html><head>
+              <title>Church Archive - Articles</title>
+              <meta property="article:published_time" content="2010-01-01">
+              <meta property="article:modified_time" content="2010-02-01">
+            </head><body><main><article>
+              <div style="font-size:24px;font-weight:bold">A Member of The Body</div>
+              <div style="font-size:14px">
+                Tuesday, October 13, 2009 at 9:59AM<br>
+                Jeff Smith in Church Life
+              </div>
+              <p>The historical article body remains intact for archive readers and preserves every meaningful original sentence.</p>
+            </article></main></body></html>
+            """);
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var page = Assert.Single(pages);
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var pipeline = new PageExtractionPipeline();
+        var analysis = pipeline.Analyze(
+            page,
+            inventory,
+            pages,
+            templates,
+            new ExtractorConfiguration());
+        var converted = pipeline.Convert(
+            page,
+            analysis,
+            fixture.SourceRoot,
+            preserveImages: false,
+            missingImageAction: "keep");
+
+        Assert.False(analysis.Metadata.CanSeparateHeaderMetadata);
+        Assert.True(analysis.Metadata.RequiresReview);
+        Assert.Equal("2010-01-01", analysis.Metadata.PublicationDate);
+        Assert.Equal("2010-02-01", analysis.Metadata.ModificationDate);
+        Assert.Contains("Tuesday, October 13, 2009 at 9:59AM", converted.Markdown);
+        Assert.Contains("Jeff Smith in Church Life", converted.Markdown);
+        Assert.DoesNotContain(converted.LossLedger, item =>
+            item.StartsWith("article-header-separated:metadata:", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -369,7 +479,7 @@ public sealed class PageTitleDetectionServiceTests
             Path.GetTempPath(),
             $"WebsiteMarkdownExtractor.TitleTests-{Guid.NewGuid():N}");
 
-        private string SourceRoot { get; }
+        public string SourceRoot { get; }
         private string OutputRoot { get; }
 
         public TitleFixture()

@@ -20,6 +20,15 @@ public sealed class ReviewPreview
     public AssetReferenceEvidence[] AssetReferences { get; init; } = Array.Empty<AssetReferenceEvidence>();
     public AssetReferenceEvidence[] SourceAssetReferences { get; init; } = Array.Empty<AssetReferenceEvidence>();
     public string? SourceStatus { get; init; }
+    public string? Title { get; init; }
+    public string? TitleSource { get; init; }
+    public string[] TitleEvidence { get; init; } = Array.Empty<string>();
+    public string? Author { get; init; }
+    public string? PublicationDate { get; init; }
+    public string? ModificationDate { get; init; }
+    public string? OriginalDateText { get; init; }
+    public string? Category { get; init; }
+    public string[] MetadataEvidence { get; init; } = Array.Empty<string>();
     public string? ClassificationKind { get; init; }
     public string? Disposition { get; init; }
     public string? DispositionReason { get; init; }
@@ -272,6 +281,19 @@ public sealed class ReviewPreviewService
                 DiagnosticItems = diagnostics,
                 SourceAssetReferences = sourceAssetReferences,
                 SourceStatus = "Verified",
+                Title = analysis.Title.Title,
+                TitleSource = analysis.Title.Source.ToString(),
+                TitleEvidence = analysis.Title.Evidence
+                    .Select(item => $"{item.Source}: {item.Description}")
+                    .ToArray(),
+                Author = analysis.Metadata.Author,
+                PublicationDate = analysis.Metadata.PublicationDate,
+                ModificationDate = analysis.Metadata.ModificationDate,
+                OriginalDateText = analysis.Metadata.OriginalDateText,
+                Category = analysis.Metadata.Category,
+                MetadataEvidence = analysis.Metadata.Evidence
+                    .Select(item => $"{item.Category}/{item.Signal}/{item.Confidence}: {item.Description}")
+                    .ToArray(),
                 ClassificationKind = analysis.Classification.Kind.ToString(),
                 Disposition = analysis.Disposition.Kind.ToString(),
                 DispositionReason = analysis.Disposition.Reason,
@@ -341,6 +363,19 @@ public sealed class ReviewPreviewService
             AssetReferences = converted.AssetReferences.ToArray(),
             SourceAssetReferences = sourceAssetReferences,
             SourceStatus = "Verified",
+            Title = analysis.Title.Title,
+            TitleSource = analysis.Title.Source.ToString(),
+            TitleEvidence = analysis.Title.Evidence
+                .Select(item => $"{item.Source}: {item.Description}")
+                .ToArray(),
+            Author = analysis.Metadata.Author,
+            PublicationDate = analysis.Metadata.PublicationDate,
+            ModificationDate = analysis.Metadata.ModificationDate,
+            OriginalDateText = analysis.Metadata.OriginalDateText,
+            Category = analysis.Metadata.Category,
+            MetadataEvidence = analysis.Metadata.Evidence
+                .Select(item => $"{item.Category}/{item.Signal}/{item.Confidence}: {item.Description}")
+                .ToArray(),
             ClassificationKind = analysis.Classification.Kind.ToString(),
             Disposition = analysis.Disposition.Kind.ToString(),
             DispositionReason = analysis.Disposition.Reason,
@@ -350,6 +385,7 @@ public sealed class ReviewPreviewService
             PreviewRequiresReview = analysis.Completeness.Status != "complete" ||
                                     contextRequiresReview ||
                                     loaded.RequiresReview ||
+                                    analysis.Metadata.HasArticleHeaderConflict ||
                                     conversionLossRequiresReview ||
                                     assetRequiresReview,
             CompletenessStatus = analysis.Completeness.Status,

@@ -25,6 +25,8 @@ public class ProvenanceSource
 
     public string? PublicationDate { get; set; }
     public string? ModificationDate { get; set; }
+    public string? OriginalDateText { get; set; }
+    public string? Category { get; set; }
     public string? Language { get; set; }
     public double? AuthorConfidence { get; set; }
     public double? DateConfidence { get; set; }

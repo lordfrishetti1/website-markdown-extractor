@@ -24,6 +24,10 @@ public sealed class DryRunPageState
     public string? Author { get; init; }
     public string? PublicationDate { get; init; }
     public string? ModificationDate { get; init; }
+    public string? OriginalDateText { get; init; }
+    public string? Category { get; init; }
+    public IReadOnlyList<string> TitleEvidence { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<string> MetadataEvidence { get; init; } = Array.Empty<string>();
     public string? DetectedLanguage { get; init; }
     public IReadOnlyList<string> SanitizationDecisions { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> TableConversions { get; init; } = Array.Empty<string>();

@@ -33,8 +33,13 @@ public sealed class QualityReportingTests
                         SourceSite = "example.org",
                         RelativeSourcePath = "article.html",
                         Status = "converted",
+                        DetectedTitle = "Historic article",
+                        TitleEvidence = new[] { "ArticleHeader: prominent title followed by metadata." },
                         Author = "Mary Writer",
                         PublicationDate = "2024-01-02",
+                        OriginalDateText = "Tuesday, January 2, 2024 at 10:00AM",
+                        Category = "Church Life",
+                        MetadataEvidence = new[] { "category/article-header-category/Medium: Adjacent category." },
                         DetectedLanguage = "English",
                         MissingImages = new[] { "missing.jpg" },
                         ExactDuplicateGroupId = "exact-0001",
@@ -66,12 +71,18 @@ public sealed class QualityReportingTests
             var csv = File.ReadAllText(result.Paths["csv"]);
             var markdown = File.ReadAllText(result.Paths["md"]);
             Assert.Contains("\"author\": \"Mary Writer\"", json);
+            Assert.Contains("\"category\": \"Church Life\"", json);
+            Assert.Contains("\"original_date_text\": \"Tuesday, January 2, 2024 at 10:00AM\"", json);
             Assert.Contains("\"detected_language\": \"English\"", json);
             Assert.Contains("\"missing_images\"", json);
             Assert.Contains("\"output_quality_valid\": true", json);
             Assert.Contains("exact_duplicate_group_id", csv);
             Assert.Contains("output_quality_diagnostics", csv);
+            Assert.Contains("metadata_evidence", csv);
+            Assert.Contains("Church Life", csv);
+            Assert.Contains("Tuesday, January 2, 2024 at 10:00AM", csv);
             Assert.Contains("Mary Writer", markdown);
+            Assert.Contains("Adjacent category.", markdown);
             Assert.Contains("exact-0001", markdown);
         }
         finally

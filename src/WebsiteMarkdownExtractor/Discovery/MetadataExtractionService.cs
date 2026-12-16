@@ -27,36 +27,120 @@ public sealed class MetadataExtractionService
         "article:modified_time", "dateModified"
     };
 
+    private static readonly string[] CategoryMetaNames =
+    {
+        "category", "section", "article:section", "articleSection", "dcterms.subject"
+    };
+
+    private static readonly Regex VisibleCalendarDatePattern = new(
+        @"(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+\d{4}",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     public AuthorDateMetadataResult Extract(
         IDocument document,
-        PageConfigurationResolution? configuration)
+        PageConfigurationResolution? configuration,
+        ArticleHeaderExtractionResult? articleHeader = null)
     {
         ArgumentNullException.ThrowIfNull(document);
 
+        articleHeader ??= new ArticleHeaderExtractionService().Extract(document);
         var evidence = new List<MetadataEvidence>();
         var author = ExtractAuthor(document, configuration, evidence);
+        if (author is null && articleHeader.Author is not null)
+        {
+            author = articleHeader.Author;
+            evidence.Add(new MetadataEvidence(
+                "author",
+                "article-header-byline",
+                $"Author text came from a byline adjacent to a visually prominent article title and publication date at {string.Join(", ", articleHeader.MetadataElementPaths)}.",
+                MetadataConfidenceCategory.Medium));
+        }
+
         var publication = ExtractDate(document, PublicationMetaNames, "publication-date", evidence);
         var modification = ExtractDate(document, ModificationMetaNames, "modification-date", evidence);
-        var originalDateText = ExtractOriginalDateText(document, evidence);
+        var originalDateText = articleHeader.PublicationDateText;
+        if (originalDateText is not null)
+        {
+            evidence.Add(new MetadataEvidence(
+                "date",
+                "article-header-date",
+                $"Original publication date and time text came from a metadata block adjacent to a visually prominent article title at {string.Join(", ", articleHeader.MetadataElementPaths)}.",
+                MetadataConfidenceCategory.Medium));
+        }
+        else
+        {
+            originalDateText = ExtractOriginalDateText(document, evidence);
+        }
 
         if (publication is null && originalDateText is not null)
         {
             publication = originalDateText;
+            if (articleHeader.PublicationDateText is null)
+            {
+                evidence.Add(new MetadataEvidence(
+                    "date",
+                    "historical-date-text",
+                    "Publication date text came from article-level visible text and was preserved without inference.",
+                    MetadataConfidenceCategory.Medium));
+            }
+        }
+
+        var category = ExtractCategory(document, evidence);
+        if (category is null && articleHeader.Category is not null)
+        {
+            category = articleHeader.Category;
             evidence.Add(new MetadataEvidence(
-                "date",
-                "historical-date-text",
-                "Publication date text came from article-level visible text and was preserved without inference.",
+                "category",
+                "article-header-category",
+                $"Category text came from a byline category adjacent to a visually prominent article title and publication date at {string.Join(", ", articleHeader.MetadataElementPaths)}.",
                 MetadataConfidenceCategory.Medium));
         }
 
-        var confidence = MetadataConfidenceCategory.Low;
-        if (evidence.Any(item => item.Confidence == MetadataConfidenceCategory.High))
+        var headerConflict = false;
+        if (articleHeader.Author is not null &&
+            author is not null &&
+            !ValuesMatch(author, articleHeader.Author))
         {
-            confidence = evidence.Any(item => item.Confidence == MetadataConfidenceCategory.Medium)
+            headerConflict = true;
+            evidence.Add(new MetadataEvidence(
+                "author",
+                "article-header-author-conflict",
+                "The visible article byline conflicts with structured author metadata; the visible header was retained for review.",
+                MetadataConfidenceCategory.Low));
+        }
+        if (articleHeader.PublicationDateText is not null &&
+            publication is not null &&
+            !DatesMatch(publication, articleHeader.PublicationDateText))
+        {
+            headerConflict = true;
+            evidence.Add(new MetadataEvidence(
+                "date",
+                "article-header-date-conflict",
+                "The visible header date conflicts with structured publication-date metadata; the visible header was retained for review.",
+                MetadataConfidenceCategory.Low));
+        }
+        if (articleHeader.Category is not null &&
+            category is not null &&
+            !ValuesMatch(category, articleHeader.Category))
+        {
+            headerConflict = true;
+            evidence.Add(new MetadataEvidence(
+                "category",
+                "article-header-category-conflict",
+                "The visible header category conflicts with structured category metadata; the visible header was retained for review.",
+                MetadataConfidenceCategory.Low));
+        }
+
+        var confidence = MetadataConfidenceCategory.Low;
+        var confidenceEvidence = evidence.Where(item =>
+            !item.Category.Equals("category", StringComparison.OrdinalIgnoreCase));
+        if (confidenceEvidence.Any(item => item.Confidence == MetadataConfidenceCategory.High))
+        {
+            confidence = confidenceEvidence.Any(item => item.Confidence == MetadataConfidenceCategory.Medium)
                 ? MetadataConfidenceCategory.Medium
                 : MetadataConfidenceCategory.High;
         }
-        else if (evidence.Any(item => item.Confidence == MetadataConfidenceCategory.Medium))
+        else if (confidenceEvidence.Any(item => item.Confidence == MetadataConfidenceCategory.Medium))
         {
             confidence = MetadataConfidenceCategory.Medium;
         }
@@ -66,9 +150,12 @@ public sealed class MetadataExtractionService
             Author = author,
             PublicationDate = publication,
             ModificationDate = modification,
+            Category = category,
             OriginalDateText = originalDateText,
             Confidence = confidence,
-            RequiresReview = author is null && publication is null && modification is null,
+            RequiresReview = headerConflict || author is null && publication is null && modification is null,
+            HasArticleHeaderConflict = headerConflict,
+            CanSeparateHeaderMetadata = articleHeader.MetadataElements.Count > 0 && !headerConflict,
             Evidence = evidence
         };
     }
@@ -261,6 +348,69 @@ public sealed class MetadataExtractionService
         }
         return null;
     }
+
+    private static string? ExtractCategory(
+        IDocument document,
+        ICollection<MetadataEvidence> evidence)
+    {
+        foreach (var meta in document.QuerySelectorAll("meta[name], meta[property], meta[itemprop]"))
+        {
+            var name = FirstAttribute(meta, "name", "property", "itemprop");
+            var value = CleanText(meta.GetAttribute("content") ?? meta.TextContent);
+            if (name is null ||
+                value is null ||
+                !CategoryMetaNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            evidence.Add(new MetadataEvidence(
+                "category",
+                "category-metadata",
+                $"Category text came from metadata field '{name}'.",
+                MetadataConfidenceCategory.High));
+            return value;
+        }
+
+        return null;
+    }
+
+    private static bool DatesMatch(string first, string second)
+    {
+        if (TryParseDate(first, out var firstDate) &&
+            TryParseDate(second, out var secondDate))
+        {
+            return firstDate == secondDate;
+        }
+
+        return ValuesMatch(first, second);
+    }
+
+    private static bool TryParseDate(string value, out DateOnly date)
+    {
+        if (DateTimeOffset.TryParse(value, out var parsed))
+        {
+            date = DateOnly.FromDateTime(parsed.Date);
+            return true;
+        }
+
+        var visibleDate = VisibleCalendarDatePattern.Match(value);
+        if (visibleDate.Success &&
+            DateTime.TryParse(visibleDate.Value, out var parsedVisibleDate))
+        {
+            date = DateOnly.FromDateTime(parsedVisibleDate);
+            return true;
+        }
+
+        date = default;
+        return false;
+    }
+
+    private static bool ValuesMatch(string first, string second) =>
+        string.Equals(
+            Regex.Replace(first, @"\s+", " ", RegexOptions.CultureInvariant).Trim(),
+            Regex.Replace(second, @"\s+", " ", RegexOptions.CultureInvariant).Trim(),
+            StringComparison.OrdinalIgnoreCase);
 
     private static bool IsPlausibleAuthor(string? value, IElement? element)
     {

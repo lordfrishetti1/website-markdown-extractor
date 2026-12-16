@@ -143,6 +143,24 @@ function setView(mode) {
             current.preview.diagnostics || "No diagnostics available.")}</pre>`;
         $("#right").innerHTML = `<pre>${escapeHtml((current.preview.lossLedger || []).join("\n") ||
             "No conversion loss ledger available.")}</pre>`;
+    } else if (mode === "metadata") {
+        $("#left").innerHTML = `<pre>Extracted metadata
+Title: ${escapeHtml(current.preview.title || "(none)")}
+Title source: ${escapeHtml(current.preview.titleSource || "(none)")}
+Author: ${escapeHtml(current.preview.author || "(none)")}
+Publication date: ${escapeHtml(current.preview.publicationDate || "(none)")}
+Modification date: ${escapeHtml(current.preview.modificationDate || "(none)")}
+Original date text: ${escapeHtml(current.preview.originalDateText || "(none)")}
+Category: ${escapeHtml(current.preview.category || "(none)")}</pre>`;
+        $("#right").innerHTML = `<pre>Title evidence
+${escapeHtml((current.preview.titleEvidence || []).join("\n") || "(none)")}
+
+Metadata evidence
+${escapeHtml((current.preview.metadataEvidence || []).join("\n") || "(none)")}
+
+Source: ${escapeHtml(current.row.source_path)}
+Fingerprint: ${escapeHtml(current.row.source_hash)}
+Status: ${escapeHtml(current.preview.sourceStatus)}</pre>`;
     } else {
         $("#left").innerHTML = `<pre>${escapeHtml(current.row.source_path)}</pre>`;
         $("#right").innerHTML = `<pre>Fingerprint: ${escapeHtml(current.row.source_hash)}

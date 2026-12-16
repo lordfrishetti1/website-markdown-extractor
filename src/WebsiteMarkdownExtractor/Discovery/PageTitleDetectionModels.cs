@@ -9,6 +9,7 @@ public enum PageTitleSource
     Metadata,
     OpenGraph,
     StructuredData,
+    ArticleHeader,
     HtmlTitle,
     DirectoryName,
     SourceFileName

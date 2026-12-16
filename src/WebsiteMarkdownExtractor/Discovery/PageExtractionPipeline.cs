@@ -14,6 +14,7 @@ public sealed class PageExtractionAnalysis
     public ContentCandidateSelectionResult Candidates { get; }
     public ErrorPageClassificationResult Classification { get; }
     public PageTitleDetectionResult Title { get; }
+    public ArticleHeaderExtractionResult ArticleHeader { get; }
     public DiscoveredTemplate? Template { get; }
     public BoilerplateDetectionResult Boilerplate { get; }
     public AuthorDateMetadataResult Metadata { get; }
@@ -27,6 +28,7 @@ public sealed class PageExtractionAnalysis
         ContentCandidateSelectionResult candidates,
         ErrorPageClassificationResult classification,
         PageTitleDetectionResult title,
+        ArticleHeaderExtractionResult articleHeader,
         DiscoveredTemplate? template,
         BoilerplateDetectionResult boilerplate,
         AuthorDateMetadataResult metadata,
@@ -39,6 +41,7 @@ public sealed class PageExtractionAnalysis
         Candidates = candidates;
         Classification = classification;
         Title = title;
+        ArticleHeader = articleHeader;
         Template = template;
         Boilerplate = boilerplate;
         Metadata = metadata;
@@ -83,6 +86,7 @@ public sealed class PageExtractionPipeline
     private readonly PageConfigurationResolver _configurationResolver = new();
     private readonly ContentCandidateScoringService _candidateScoring = new();
     private readonly ErrorPageClassifier _errorClassifier = new();
+    private readonly ArticleHeaderExtractionService _articleHeaderExtractor = new();
     private readonly PageTitleDetectionService _titleDetector = new();
     private readonly BoilerplateDetectionService _boilerplateDetector = new();
     private readonly MetadataExtractionService _metadataExtractor = new();
@@ -134,13 +138,15 @@ public sealed class PageExtractionPipeline
                     diagnostic.RequiresReview))
                 .ToArray(),
             template);
+        var articleHeader = _articleHeaderExtractor.Extract(document);
         var title = _titleDetector.Detect(
             templates,
             loadedPages,
             page,
             classification,
             candidates,
-            pageConfiguration);
+            pageConfiguration,
+            articleHeader);
         var boilerplate = _boilerplateDetector.Detect(
             templates,
             loadedPages,
@@ -148,7 +154,7 @@ public sealed class PageExtractionPipeline
             classification,
             candidates,
             pageConfiguration);
-        var metadata = _metadataExtractor.Extract(document, pageConfiguration);
+        var metadata = _metadataExtractor.Extract(document, pageConfiguration, articleHeader);
         var language = _languageDetector.Detect(document);
         var completeness = _completenessEvaluator.Evaluate(
             document,
@@ -166,6 +172,8 @@ public sealed class PageExtractionPipeline
             .Concat(classification.Diagnostics)
             .Concat(title.Diagnostics)
             .Concat(boilerplate.Diagnostics)
+            .Concat(metadata.Evidence.Select(item =>
+                $"Metadata evidence: {item.Category}/{item.Signal}: {item.Description}"))
             .Concat(language.Evidence.Select(item => $"{item.Signal}: {item.Description}"))
             .Concat(completeness.Evidence)
             .Append($"Disposition: {disposition.Kind} — {disposition.Reason}")
@@ -177,6 +185,7 @@ public sealed class PageExtractionPipeline
             candidates,
             classification,
             title,
+            articleHeader,
             template,
             boilerplate,
             metadata,
@@ -207,11 +216,47 @@ public sealed class PageExtractionPipeline
         var selectedClone = selected is null
             ? null
             : FindClone(document, sourceDocument, selected.Element);
+        var headerElements = new List<(IElement Source, IElement? Clone, string Kind)>();
+        if (analysis.ArticleHeader.TitleElement is not null &&
+            ValuesMatch(analysis.ArticleHeader.Title, analysis.Title.Title))
+        {
+            headerElements.Add((
+                analysis.ArticleHeader.TitleElement,
+                FindClone(document, sourceDocument, analysis.ArticleHeader.TitleElement),
+                "title"));
+        }
+
+        if (analysis.Metadata.CanSeparateHeaderMetadata)
+        {
+            headerElements.AddRange(analysis.ArticleHeader.MetadataElements.Select(element =>
+                (element, FindClone(document, sourceDocument, element), "metadata")));
+        }
+
+        if (selected is not null)
+        {
+            headerElements = headerElements
+                .Where(item => !IsAncestorOrSelf(item.Source, selected.Element))
+                .ToList();
+        }
+
         var excludedClones = analysis.Boilerplate.ExcludedElements
             .Select(element => FindClone(document, sourceDocument, element))
             .Where(element => element is not null)
             .Cast<IElement>()
             .ToArray();
+        var separatedHeaderItems = new List<string>();
+        foreach (var headerElement in headerElements)
+        {
+            if (headerElement.Clone?.Parent is null)
+            {
+                continue;
+            }
+
+            headerElement.Clone.Parent.RemoveChild(headerElement.Clone);
+            separatedHeaderItems.Add(
+                $"article-header-separated:{headerElement.Kind}:{HtmlTextUtilities.GetVisibleText(headerElement.Source)}");
+        }
+
         foreach (var excludedClone in excludedClones)
         {
             excludedClone.Parent?.RemoveChild(excludedClone);
@@ -271,6 +316,7 @@ public sealed class PageExtractionPipeline
             " ",
             analysis.Boilerplate.ExcludedElements.Select(HtmlTextUtilities.GetVisibleText));
         var excludedItems = new List<string>();
+        excludedItems.AddRange(separatedHeaderItems);
         if (selected is not null)
         {
             excludedItems.Add(
@@ -363,6 +409,25 @@ public sealed class PageExtractionPipeline
 
         return cloned as IElement;
     }
+
+    private static bool IsAncestorOrSelf(IElement ancestor, IElement element)
+    {
+        for (IElement? current = element; current is not null; current = current.ParentElement)
+        {
+            if (ReferenceEquals(current, ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ValuesMatch(string? first, string? second) =>
+        string.Equals(
+            Regex.Replace(first ?? "", @"\s+", " ", RegexOptions.CultureInvariant).Trim(),
+            Regex.Replace(second ?? "", @"\s+", " ", RegexOptions.CultureInvariant).Trim(),
+            StringComparison.OrdinalIgnoreCase);
 
     private static Dictionary<string, int> GetWordCounts(string text)
     {

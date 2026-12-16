@@ -47,9 +47,19 @@ public static class FrontmatterWriter
             sb.Append("publication_date: ").AppendLine(QuoteYamlString(source.PublicationDate));
         }
 
+        if (!string.IsNullOrEmpty(source.OriginalDateText))
+        {
+            sb.Append("original_date_text: ").AppendLine(QuoteYamlString(source.OriginalDateText));
+        }
+
         if (!string.IsNullOrEmpty(source.ModificationDate))
         {
             sb.Append("modification_date: ").AppendLine(QuoteYamlString(source.ModificationDate));
+        }
+
+        if (!string.IsNullOrEmpty(source.Category))
+        {
+            sb.Append("category: ").AppendLine(QuoteYamlString(source.Category));
         }
 
         if (!string.IsNullOrEmpty(source.Language))

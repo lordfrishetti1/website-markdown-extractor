@@ -96,7 +96,7 @@ public sealed class ReportWriter
             "meaningful_character_count","meaningful_word_count","link_density","confidence",
             "preferred_filename","final_filename","collision_status","error_page_status",
             "sanitization_decisions","table_conversions","boilerplate_decisions",
-            "author","publication_date","modification_date","detected_language",
+            "author","publication_date","modification_date","original_date_text","category","title_evidence","metadata_evidence","detected_language",
             "metadata_confidence","language_confidence","missing_images","asset_references",
             "exact_duplicate_group_id","near_duplicate_group_ids",
             "output_quality_valid","output_quality_requires_review","output_quality_diagnostics",
@@ -122,7 +122,10 @@ public sealed class ReportWriter
                 string.Join(" | ", page.SanitizationDecisions),
                 string.Join(" | ", page.TableConversions),
                 string.Join(" | ", page.BoilerplateDecisions),
-                page.Author,page.PublicationDate,page.ModificationDate,page.DetectedLanguage,
+                page.Author,page.PublicationDate,page.ModificationDate,page.OriginalDateText,page.Category,
+                string.Join(" | ", page.TitleEvidence),
+                string.Join(" | ", page.MetadataEvidence),
+                page.DetectedLanguage,
                 page.MetadataConfidence?.ToString("0.####") ?? "",
                 page.LanguageConfidence?.ToString("0.####") ?? "",
                 string.Join(" | ", page.MissingImages),
@@ -179,14 +182,15 @@ public sealed class ReportWriter
         sb.AppendLine();
         sb.AppendLine("## Pages");
         sb.AppendLine();
-        sb.AppendLine("| Status | Source | Title | Final filename | Legacy confidence | Selection source | Disposition | Disposition reason | Processing state | Structure | Language | Author | Date | Quality | Duplicate | Warnings |");
-        sb.AppendLine("|---|---|---|---|---:|---|---|---|---|---|---|---|---|---|---|---|");
+        sb.AppendLine("| Status | Source | Title | Title evidence | Final filename | Legacy confidence | Selection source | Disposition | Disposition reason | Processing state | Structure | Language | Author | Date | Original date text | Category | Metadata evidence | Quality | Duplicate | Warnings |");
+        sb.AppendLine("|---|---|---|---|---|---:|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
         foreach (var page in report.Pages)
         {
             sb.Append("| ")
               .Append(EscapeMarkdown(page.Status)).Append(" | ")
               .Append(EscapeMarkdown(page.RelativeSourcePath)).Append(" | ")
               .Append(EscapeMarkdown(page.DetectedTitle)).Append(" | ")
+              .Append(EscapeMarkdown(string.Join("; ", page.TitleEvidence))).Append(" | ")
               .Append(EscapeMarkdown(page.FinalFilename)).Append(" | ")
               .Append(page.Confidence?.ToString("0.####") ?? "").Append(" | ")
               .Append(EscapeMarkdown(page.ConfidenceModel.SelectionSource)).Append(" | ")
@@ -197,6 +201,9 @@ public sealed class ReportWriter
               .Append(EscapeMarkdown(page.DetectedLanguage)).Append(" | ")
               .Append(EscapeMarkdown(page.Author)).Append(" | ")
               .Append(EscapeMarkdown(page.PublicationDate)).Append(" | ")
+              .Append(EscapeMarkdown(page.OriginalDateText)).Append(" | ")
+              .Append(EscapeMarkdown(page.Category)).Append(" | ")
+              .Append(EscapeMarkdown(string.Join("; ", page.MetadataEvidence))).Append(" | ")
               .Append(page.OutputQualityValid ? "valid" : "invalid")
               .Append(page.OutputQualityRequiresReview ? "/review" : "").Append(" | ")
               .Append(EscapeMarkdown(page.ExactDuplicateGroupId ??
@@ -225,8 +232,8 @@ public sealed class ReportWriter
         sb.AppendLine();
         sb.AppendLine("## Pages");
         sb.AppendLine();
-        sb.AppendLine("| Status | Source site | Source | Title | Language | Author | Quality | Duplicate | Failure details | Warnings |");
-        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|");
+        sb.AppendLine("| Status | Source site | Source | Title | Title evidence | Language | Author | Original date text | Category | Metadata evidence | Quality | Duplicate | Failure details | Warnings |");
+        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
         foreach (var page in report.Pages)
         {
             sb.Append("| ")
@@ -234,8 +241,12 @@ public sealed class ReportWriter
               .Append(EscapeMarkdown(page.SourceSite)).Append(" | ")
               .Append(EscapeMarkdown(page.RelativeSourcePath)).Append(" | ")
               .Append(EscapeMarkdown(page.DetectedTitle)).Append(" | ")
+              .Append(EscapeMarkdown(string.Join("; ", page.TitleEvidence))).Append(" | ")
               .Append(EscapeMarkdown(page.DetectedLanguage)).Append(" | ")
               .Append(EscapeMarkdown(page.Author)).Append(" | ")
+              .Append(EscapeMarkdown(page.OriginalDateText)).Append(" | ")
+              .Append(EscapeMarkdown(page.Category)).Append(" | ")
+              .Append(EscapeMarkdown(string.Join("; ", page.MetadataEvidence))).Append(" | ")
               .Append(page.OutputQualityValid ? "valid" : "invalid")
               .Append(page.OutputQualityRequiresReview ? "/review" : "").Append(" | ")
               .Append(EscapeMarkdown(page.ExactDuplicateGroupId ??

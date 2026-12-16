@@ -187,6 +187,8 @@ public sealed class MetadataAndLanguageTests
             Date = "2023-05-10",
             PublicationDate = "2023-05-10",
             ModificationDate = "2023-05-12",
+            OriginalDateText = "Wednesday, May 10, 2023 at 9:00AM",
+            Category = "Church Life",
             Language = "English",
             AuthorConfidence = 0.90,
             DateConfidence = 0.90
@@ -199,6 +201,8 @@ public sealed class MetadataAndLanguageTests
         Assert.Contains("author: \"Mary Writer\"", frontmatter);
         Assert.Contains("publication_date:", frontmatter);
         Assert.Contains("modification_date:", frontmatter);
+        Assert.Contains("original_date_text: \"Wednesday, May 10, 2023 at 9:00AM\"", frontmatter);
+        Assert.Contains("category: \"Church Life\"", frontmatter);
         Assert.Contains("language: \"English\"", frontmatter);
         Assert.Contains("author_confidence:", frontmatter);
     }

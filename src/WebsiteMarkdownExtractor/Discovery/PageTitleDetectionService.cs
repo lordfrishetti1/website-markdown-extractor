@@ -20,7 +20,8 @@ public sealed class PageTitleDetectionService
         HtmlDocumentLoadResult page,
         ErrorPageClassificationResult pageClassification,
         ContentCandidateSelectionResult? contentSelection = null,
-        PageConfigurationResolution? configuration = null)
+        PageConfigurationResolution? configuration = null,
+        ArticleHeaderExtractionResult? articleHeader = null)
     {
         ArgumentNullException.ThrowIfNull(websiteTemplates);
         ArgumentNullException.ThrowIfNull(loadedPages);
@@ -46,6 +47,7 @@ public sealed class PageTitleDetectionService
             diagnostics.Add("Page HTML is unavailable; title detection requires review.");
             return Result(websiteTemplates, page.SourceRelativePath, null, PageTitleSource.None, null, null, evidence, diagnostics, true);
         }
+        articleHeader ??= new ArticleHeaderExtractionService().Extract(page.Document);
 
         var knownPagePaths = websiteTemplates.PageSummaries
             .Select(summary => summary.SourceRelativePath)
@@ -201,6 +203,26 @@ public sealed class PageTitleDetectionService
                 page,
                 structuredDataTitle,
                 PageTitleSource.StructuredData,
+                null,
+                null,
+                evidence,
+                diagnostics,
+                pageClassification,
+                configuration,
+                websiteScopeUncertain);
+        }
+
+        if (!string.IsNullOrWhiteSpace(articleHeader.Title))
+        {
+            evidence.Add(new PageTitleEvidence(
+                PageTitleSource.ArticleHeader,
+                articleHeader.Title,
+                $"The title came from a visually prominent article header followed by adjacent publication metadata at {articleHeader.TitleElementPath}."));
+            return CreateTitleResult(
+                websiteTemplates,
+                page,
+                articleHeader.Title,
+                PageTitleSource.ArticleHeader,
                 null,
                 null,
                 evidence,

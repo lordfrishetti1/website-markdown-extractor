@@ -2,7 +2,7 @@
 
 **Workstream:** `REAL-WORLD-QA-CORRECTIONS`  
 **Plan:** [Real-World-QA-Correction-Plan-v1.1.md](./Real-World-QA-Correction-Plan-v1.1.md)  
-**Status:** WME-QA-01 through WME-QA-07 are **COMPLETE**; WME-QA-08 and WME-QA-09 are **NOT STARTED**.
+**Status:** WME-QA-01 through WME-QA-08 are **COMPLETE**; WME-QA-09 is **NOT STARTED**.
 
 This document tracks the proposed QA-correction workstream only. It does not replace or modify the main v1.1 implementation status or the confidence-model status. Existing implementation milestones 32–44 and confidence-model milestones 45–49 remain **COMPLETE**. Confidence-model Milestone 50 remains **IN PROGRESS**; Milestone 51 remains **NOT STARTED/BLOCKED** pending Milestone 50's independent human-label and held-out metric gates.
 
@@ -19,7 +19,7 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 | WME-QA-05 | Preserve meaningful tables and flatten only verified layout | P1 | WME-QA-02, WME-QA-04 | 5, 9, 30 | COMPLETE |
 | WME-QA-06 | Resolve image purpose and missing-asset evidence | P1 | WME-QA-04; table interaction with WME-QA-05 | 5, 11, 16, 49 | COMPLETE |
 | WME-QA-07 | Reconstruct historical headings, outlines, quotations, and Markdown | P1 | WME-QA-01, WME-QA-04, WME-QA-05 | 4, 7, 16, 22, 37, 49, 51 | COMPLETE |
-| WME-QA-08 | Separate title, author/date/category, and article body | P2 | WME-QA-01, WME-QA-02, WME-QA-07 | 51 | NOT STARTED |
+| WME-QA-08 | Separate title, author/date/category, and article body | P2 | WME-QA-01, WME-QA-02, WME-QA-07 | 51 | COMPLETE |
 | WME-QA-09 | Reconstruct educational questionnaires safely | P2 | WME-QA-02, WME-QA-04, WME-QA-05 | 30 | NOT STARTED |
 
 ## Per-milestone status
@@ -119,9 +119,16 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 
 ### WME-QA-08 — Separate title, author/date/category, and article body
 
-- **Status:** NOT STARTED
-- **Completion evidence:** None.
-- **Blockers:** WME-QA-01, WME-QA-02, and WME-QA-07.
+- **Status:** COMPLETE
+- **Confirmed root cause:** Sample 51's legacy styled title and adjacent visible header metadata were not recognized as a single article-header boundary. Existing extraction could fall back to a generic title, and the metadata model had no category field, so header values could be mixed into body conversion or omitted from review/report surfaces.
+- **Correction:** Added conservative visual/semantic article-header recognition with DOM-path evidence; propagated reliable title, author, publication date/time, category, and distinct modification date through metadata, body separation, frontmatter, manifests, reports, dry-run/explain, and review preview. Conflicting header metadata is retained and marked for review; missing values are not inferred. The review-preview gate is limited to detected header conflicts and does not change established review behavior for pages with no metadata.
+- **Synthetic regression coverage:** Header/body separation, exact visible date/time, distinct publication/modification dates, conflicting dates, missing category, quoted authors, and duplicate prevention are covered. Targeted Release tests passed **5/5**.
+- **Release validation:** The Release solution build succeeded with **0 warnings and 0 errors**. The complete Release test suite passed **636/636**, including `DryRunAndExtractAgreePerPageAndSecondExtractionDoesNotRewrite`. `git diff --check` passed.
+- **Read-only real-world validation:** Sample 51 matched its tuning-manifest source path and SHA-256 `2f9572f373b4f95f1b87a3d5267256cfaca9b0381d1b415089882865a39c26fc` after preview. Its review preview reported **Verified**, **Ready**, accepted, and complete; title `A Member of The Body`, author `Jeff Smith`, publication text `Tuesday, October 13, 2009 at 9:59AM`, and category `Church Life` were captured with DOM-path evidence. The body began with the article's original opening paragraph, ended with its concluding paragraph, and contained no duplicate byline, date, or category.
+- **Remaining limitations:** Header recognition intentionally requires strong title and adjacency evidence. Ambiguous or conflicting metadata is preserved for review rather than guessed.
+- **Safety:** No archived HTML, production Markdown, or calibration manifest was modified; no production extraction was performed. Confidence weights, thresholds, page-disposition logic, Milestone 50, and Milestone 51 were not changed.
+- **Acceptance:** All WME-QA-08 acceptance criteria passed. WME-QA-09 is next and was not started.
+- **Blockers:** None.
 - **Stop conditions:** Do not infer missing metadata or replace existing frontmatter/manifest fields incompatibly.
 
 ### WME-QA-09 — Reconstruct educational questionnaires safely
@@ -145,5 +152,6 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 - **WME-QA-05 validation:** Three assigned tuning samples matched their calibration-manifest SHA-256 fingerprints after read-only table/pipeline validation. Focused table regressions passed **87/87**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **618/618**. Samples 5 and 9 had accepted previews with table content preserved; Sample 30 remained `NeedsReview` with no accepted Markdown. No production outputs or source files were modified.
 - **WME-QA-06 validation:** Focused asset/converter/review-preview regressions passed **77/77**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **624/624**. Samples 5 and 11 matched their tuning-manifest identities and post-preview SHA-256 fingerprints. WME-QA-06 is **COMPLETE**.
 - **WME-QA-07 validation:** Focused converter/structure/output-quality regressions passed **84/84**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **630/630**. Samples 4, 22, 37, and 49 matched their tuning-manifest SHA-256 fingerprints after Release preview validation. WME-QA-07 is **COMPLETE**.
-- **Next QA milestone:** WME-QA-08 — Separate title, author/date/category, and article body. It remains **NOT STARTED**; it is identified but was not started in this session.
+- **WME-QA-08 validation:** Sample 51 matched its tuning-manifest path and SHA-256 after read-only Release preview. Title, author, exact visible date/time, category, and the separated article body were verified; the Release build succeeded with **0 warnings and 0 errors**, and the complete Release suite passed **636/636**. WME-QA-08 is **COMPLETE**.
+- **Next QA milestone:** WME-QA-09 — Reconstruct educational questionnaires safely. It remains **NOT STARTED**; it is identified but was not started in this session.
 
