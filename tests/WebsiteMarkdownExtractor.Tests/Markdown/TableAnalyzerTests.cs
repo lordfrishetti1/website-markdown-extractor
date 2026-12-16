@@ -357,6 +357,24 @@ public sealed class TableAnalyzerTests
     }
 
     [Fact]
+    public void Analyze_LinkDenseTableWithoutNavigationIdentity_IsRetained()
+    {
+        var table = GetTableFromHtml("""
+            <table>
+              <tr><td><a href="/faith">Faith and practice</a></td></tr>
+              <tr><td><a href="/history">Historical people</a></td></tr>
+              <tr><td><a href="/worship">Worship and assembly</a></td></tr>
+            </table>
+            """);
+
+        var result = _analyzer.AnalyzeTable(table);
+
+        Assert.Equal(TableConversionStrategy.RetainHtml, result.Strategy);
+        Assert.Contains(result.Evidence, evidence =>
+            evidence.Contains("link density alone", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public void Analyze_NestedLayoutTable_ReturnsLayoutFlatten()
     {
         var table = GetTableFromHtml("""

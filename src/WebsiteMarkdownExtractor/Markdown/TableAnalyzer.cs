@@ -83,7 +83,7 @@ public sealed class TableAnalyzer
             };
         }
 
-        var rows = table.QuerySelectorAll("tr");
+        var rows = GetRowsForTable(table);
         if (rows.Length == 0)
         {
             return new TableAnalysisResult
@@ -109,20 +109,15 @@ public sealed class TableAnalyzer
         bool hasComplexContent = HasComplexCellContent(rows, complexityFactors);
 
         var evidence = new List<string>();
-        var directCells = rows
-            .SelectMany(row => row.QuerySelectorAll(":scope > th, :scope > td"))
-            .ToArray();
-        if (directCells.Length == 0)
-        {
-            directCells = rows.SelectMany(row => row.QuerySelectorAll("th, td")).Distinct().ToArray();
-        }
+        var directCells = rows.SelectMany(GetDirectCellsForRow).ToArray();
 
         var text = HtmlTextUtilities.NormalizeWhitespace(table.TextContent ?? string.Empty);
         var linkTextLength = table.QuerySelectorAll("a")
             .Sum(link => HtmlTextUtilities.NormalizeWhitespace(link.TextContent).Length);
         var linkDensity = text.Length == 0 ? 0 : Math.Min(1, linkTextLength / (double)text.Length);
         var linkCount = table.QuerySelectorAll("a").Length;
-        var headerCount = table.QuerySelectorAll("th").Length;
+        var headerCount = directCells.Count(cell =>
+            cell.TagName.Equals("TH", StringComparison.OrdinalIgnoreCase));
         var nestedTableCount = table.QuerySelectorAll("table").Where(nested => !ReferenceEquals(nested, table)).Count();
         var paragraphCount = table.QuerySelectorAll("p").Length;
         var repeatedColumns = HasRepeatedColumnPattern(rows);
@@ -134,20 +129,18 @@ public sealed class TableAnalyzer
             table.GetAttribute("data-purpose"),
             table.GetAttribute("summary"));
         var navigationIdentity = ContainsNavigationIdentity(identity);
-        var roleNavigation = string.Equals(table.GetAttribute("role"), "navigation", StringComparison.OrdinalIgnoreCase);
+        var role = table.GetAttribute("role") ?? string.Empty;
+        var roleNavigation = role.Equals("navigation", StringComparison.OrdinalIgnoreCase) ||
+                             role.Equals("menu", StringComparison.OrdinalIgnoreCase);
         var layoutIdentity = ContainsLayoutIdentity(identity);
-        var rolePresentation = string.Equals(table.GetAttribute("role"), "presentation", StringComparison.OrdinalIgnoreCase) ||
-                               string.Equals(table.GetAttribute("role"), "layout", StringComparison.OrdinalIgnoreCase);
+        var rolePresentation = role.Equals("presentation", StringComparison.OrdinalIgnoreCase) ||
+                               role.Equals("layout", StringComparison.OrdinalIgnoreCase);
 
-        var navigation = roleNavigation ||
-                         navigationIdentity ||
-                         table.GetAttribute("role") == "menu" ||
-                         linkCount >= 3 && linkDensity >= 0.80 &&
-                         headerCount == 0 && !repeatedColumns;
+        var navigation = roleNavigation || navigationIdentity;
         if (navigation)
         {
-            evidence.Add("navigation identity or navigation-like link density");
-            if (roleNavigation) evidence.Add("role=navigation");
+            evidence.Add("explicit navigation role or identity");
+            if (roleNavigation) evidence.Add($"role={role}");
             if (navigationIdentity) evidence.Add("navigation-related id/class/token");
             return new TableAnalysisResult
             {
@@ -155,6 +148,21 @@ public sealed class TableAnalyzer
                 Kind = TableKind.Navigation,
                 Confidence = roleNavigation || navigationIdentity ? 0.95 : 0.82,
                 ComplexityFactors = complexityFactors,
+                Evidence = evidence
+            };
+        }
+
+        if (linkCount >= 3 && linkDensity >= 0.80 &&
+            headerCount == 0 && !repeatedColumns)
+        {
+            evidence.Add("high link density alone does not confirm navigation; table retained");
+            return new TableAnalysisResult
+            {
+                Strategy = TableConversionStrategy.RetainHtml,
+                Kind = TableKind.Unrecognized,
+                ComplexityFactors = complexityFactors
+                    .Append("ambiguous navigation intent")
+                    .ToArray(),
                 Evidence = evidence
             };
         }
@@ -183,18 +191,14 @@ public sealed class TableAnalyzer
             };
         }
 
-        var layout = rolePresentation ||
-                     layoutIdentity ||
-                     nestedTableCount > 0 && rolePresentation;
+        var layout = rolePresentation || layoutIdentity;
         if (layout)
         {
             evidence.Add("layout-related role/identity or nested layout structure");
             if (nestedTableCount > 0) evidence.Add("nested tables");
             return new TableAnalysisResult
             {
-                Strategy = nestedTableCount > 0
-                    ? TableConversionStrategy.LayoutFlatten
-                    : TableConversionStrategy.LayoutFlatten,
+                Strategy = TableConversionStrategy.LayoutFlatten,
                 Kind = nestedTableCount > 0 ? TableKind.NestedLayout : TableKind.Layout,
                 Confidence = rolePresentation || layoutIdentity ? 0.92 : 0.78,
                 ComplexityFactors = complexityFactors,
@@ -247,14 +251,26 @@ public sealed class TableAnalyzer
         };
     }
 
+    internal static IElement[] GetRowsForTable(IElement table) =>
+        table.QuerySelectorAll("tr")
+            .Where(row => ReferenceEquals(row.Closest("table"), table))
+            .ToArray();
+
+    internal static IElement[] GetDirectCellsForRow(IElement row) =>
+        row.Children
+            .Where(cell =>
+                cell.TagName.Equals("TH", StringComparison.OrdinalIgnoreCase) ||
+                cell.TagName.Equals("TD", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
     /// <summary>
     /// Checks if any cells in the table have rowspan or colspan attributes.
     /// </summary>
-    private bool HasRowOrColSpans(IHtmlCollection<IElement> rows, List<string> factors)
+    private bool HasRowOrColSpans(IReadOnlyList<IElement> rows, List<string> factors)
     {
         foreach (var row in rows)
         {
-            var cells = row.QuerySelectorAll("th, td");
+            var cells = GetDirectCellsForRow(row);
             foreach (var cell in cells)
             {
                 var rowspan = cell.GetAttribute("rowspan");
@@ -296,13 +312,13 @@ public sealed class TableAnalyzer
     /// <summary>
     /// Checks if rows have an irregular number of columns.
     /// </summary>
-    private bool CheckIrregularStructure(IHtmlCollection<IElement> rows, List<string> factors)
+    private bool CheckIrregularStructure(IReadOnlyList<IElement> rows, List<string> factors)
     {
         int? expectedColumns = null;
 
         foreach (var row in rows)
         {
-            var cells = row.QuerySelectorAll("th, td");
+            var cells = GetDirectCellsForRow(row);
             int columnCount = cells.Length;
 
             if (expectedColumns is null)
@@ -322,11 +338,11 @@ public sealed class TableAnalyzer
     /// <summary>
     /// Checks if cells contain complex content (multiple paragraphs, lists, etc.).
     /// </summary>
-    private bool HasComplexCellContent(IHtmlCollection<IElement> rows, List<string> factors)
+    private bool HasComplexCellContent(IReadOnlyList<IElement> rows, List<string> factors)
     {
         foreach (var row in rows)
         {
-            var cells = row.QuerySelectorAll("th, td");
+            var cells = GetDirectCellsForRow(row);
             foreach (var cell in cells)
             {
                 // Check for multiple block-level elements
@@ -350,19 +366,12 @@ public sealed class TableAnalyzer
         return false;
     }
 
-    private static bool HasRepeatedColumnPattern(IHtmlCollection<IElement> rows)
+    private static bool HasRepeatedColumnPattern(IReadOnlyList<IElement> rows)
     {
         var counts = rows
-            .Select(row => row.QuerySelectorAll(":scope > th, :scope > td").Length)
+            .Select(row => GetDirectCellsForRow(row).Length)
             .Where(count => count > 0)
             .ToArray();
-        if (counts.Length < 2)
-        {
-            counts = rows
-                .Select(row => row.QuerySelectorAll("th, td").Length)
-                .Where(count => count > 0)
-                .ToArray();
-        }
         return counts.Length >= 2 &&
                counts.Distinct().Count() == 1 &&
                counts[0] >= 2;
@@ -370,13 +379,24 @@ public sealed class TableAnalyzer
 
     private static bool ContainsNavigationIdentity(string identity)
     {
-        var tokens = new[]
+        var tokenSource = Regex.Replace(
+            identity,
+            @"([a-z0-9])([A-Z])",
+            "$1 $2",
+            RegexOptions.CultureInvariant);
+        var identityTokens = Regex.Matches(tokenSource, @"[A-Za-z0-9]+")
+            .Cast<Match>()
+            .Select(match => match.Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var navigationTokens = new[]
         {
-            "nav", "menu", "breadcrumb", "pagination", "pager", "sidebar",
-            "toplinks", "subnav", "sitenav", "site-nav"
+            "nav", "navigation", "menu", "breadcrumb", "breadcrumbs",
+            "pagination", "pager", "sidebar", "toplinks", "subnav", "sitenav"
         };
-        return tokens.Any(token =>
-            identity.Contains(token, StringComparison.OrdinalIgnoreCase));
+        var compoundTokens = new[] { "toplinks", "subnav", "sitenav" };
+        return navigationTokens.Any(identityTokens.Contains) ||
+               compoundTokens.Any(token =>
+                   identity.Contains(token, StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool ContainsLayoutIdentity(string identity)

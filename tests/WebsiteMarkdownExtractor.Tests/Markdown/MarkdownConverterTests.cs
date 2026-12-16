@@ -537,6 +537,91 @@ public sealed class MarkdownConverterTests
     }
 
     [Fact]
+    public void Convert_LinkDenseTableWithoutNavigationIdentity_PreservesIndexLinks()
+    {
+        var doc = ParseHtml("""
+            <table>
+              <tr><td><a href="/faith">Faith and practice</a></td></tr>
+              <tr><td><a href="/history">Historical people</a></td></tr>
+              <tr><td><a href="/worship">Worship and assembly</a></td></tr>
+            </table>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("Faith and practice", result);
+        Assert.Contains("Historical people", result);
+        Assert.Contains("Worship and assembly", result);
+        Assert.Contains(_converter.TableConversions, table =>
+            table.Action == "retain-html" &&
+            table.Evidence.Any(evidence => evidence.Contains("link density alone", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
+    public void Convert_VerseTableKeepsCellAssociationAndInlineStructure()
+    {
+        var doc = ParseHtml("""
+            <table>
+              <tr><td><h4>1</h4></td><td>The first verse.<br>Its continuation.
+                Wrapped source line.</td></tr>
+              <tr><td><h4>2</h4></td><td>The second verse.</td></tr>
+            </table>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("| 1 | The first verse.<br>Its continuation. Wrapped source line. |", result);
+        Assert.Contains("| 2 | The second verse. |", result);
+        Assert.DoesNotContain("####", result);
+    }
+
+    [Fact]
+    public void Convert_NestedLayoutTableDoesNotDuplicateCellsAndReportsOwnRows()
+    {
+        var converter = new MarkdownConverter();
+        var doc = ParseHtml("""
+            <table role="presentation">
+              <tr>
+                <td>Before the nested layout</td>
+                <td>
+                  <table role="presentation">
+                    <tr><td>Nested section</td><td><img src="/images/diagram.png" alt="Historical diagram"></td></tr>
+                  </table>
+                </td>
+                <td>After the nested layout</td>
+              </tr>
+            </table>
+            """);
+
+        var result = converter.Convert(doc);
+
+        Assert.Contains("Before the nested layout", result);
+        Assert.Contains("Nested section", result);
+        Assert.Contains("![Historical diagram](/images/diagram.png)", result);
+        Assert.Contains("After the nested layout", result);
+        Assert.Equal(1, result.Split("Nested section", StringSplitOptions.None).Length - 1);
+        Assert.Equal(1, converter.TableConversions[0].RowCount);
+    }
+
+    [Fact]
+    public void Convert_QuestionnaireLayoutTableRetainsQuestionAndChoiceText()
+    {
+        var doc = ParseHtml("""
+            <table role="presentation">
+              <tr><td><strong>Question 1</strong></td><td>What does the name Jesus mean?</td></tr>
+              <tr><td><label><input type="radio" name="q1"> Jehovah is Salvation</label></td><td><label><input type="radio" name="q1"> A place name</label></td></tr>
+            </table>
+            """);
+
+        var result = _converter.Convert(doc);
+
+        Assert.Contains("Question 1", result);
+        Assert.Contains("What does the name Jesus mean?", result);
+        Assert.Contains("Jehovah is Salvation", result);
+        Assert.Contains("A place name", result);
+    }
+
+    [Fact]
     public void Convert_ArticleTableContainer_PreservesArticleText()
     {
         var doc = ParseHtml("""
@@ -565,12 +650,16 @@ public sealed class MarkdownConverterTests
                 <p>Meaningful text</p>
                 <script>alert('unsafe')</script>
               </td></tr>
+              <tr><td>Left source value</td><td>Right source value</td></tr>
             </table>
             """);
 
         var result = _converter.Convert(doc);
 
         Assert.Contains("Meaningful text", result);
+        Assert.Contains("<td colspan=\"2\">", result);
+        Assert.True(result.IndexOf("Left source value", StringComparison.Ordinal) <
+                    result.IndexOf("Right source value", StringComparison.Ordinal));
         Assert.DoesNotContain("<script", result);
         Assert.DoesNotContain("alert(", result);
         Assert.Contains(_converter.RetainedTables, table =>

@@ -21,6 +21,7 @@ public sealed class MarkdownConverter
     private AssetResolutionContext? _assetContext;
     private string _missingImageAction = "preserve";
     private bool _preserveImages = true;
+    private int _tableCellDepth;
 
     /// <summary>
     /// Gets information about tables that were retained as HTML due to complexity.
@@ -51,6 +52,7 @@ public sealed class MarkdownConverter
         _retainedTables.Clear();
         _tableConversions.Clear();
         _assetReferences.Clear();
+        _tableCellDepth = 0;
         _assetContext = assetContext;
         _missingImageAction = string.IsNullOrWhiteSpace(missingImageAction)
             ? "preserve"
@@ -83,6 +85,11 @@ public sealed class MarkdownConverter
         if (node.NodeType == NodeType.Text)
         {
             var text = ((IText)node).Data ?? string.Empty;
+            if (_tableCellDepth > 0 &&
+                (node.Parent as IElement)?.Closest("pre, code") is null)
+            {
+                text = Regex.Replace(text, @"\s+", " ");
+            }
             return EscapeMarkdown(text);
         }
 
@@ -103,7 +110,7 @@ public sealed class MarkdownConverter
             "H5" => ConvertHeading(element, 5),
             "H6" => ConvertHeading(element, 6),
             "P" => ConvertParagraph(element),
-            "BR" => "\n",
+            "BR" => _tableCellDepth > 0 ? "<br>" : "\n",
             "HR" => "\n---\n",
             "BLOCKQUOTE" => ConvertBlockquote(element),
             "UL" => ConvertUnorderedList(element),
@@ -134,6 +141,11 @@ public sealed class MarkdownConverter
             return string.Empty;
         }
 
+        if (_tableCellDepth > 0)
+        {
+            return content;
+        }
+
         var hashes = new string('#', level);
         return $"\n{hashes} {content}\n";
     }
@@ -144,6 +156,11 @@ public sealed class MarkdownConverter
         if (string.IsNullOrWhiteSpace(content))
         {
             return string.Empty;
+        }
+
+        if (_tableCellDepth > 0)
+        {
+            return content;
         }
 
         return $"\n{content}\n";
@@ -488,7 +505,7 @@ public sealed class MarkdownConverter
 
     private string ConvertTable(IElement table)
     {
-        var rows = table.QuerySelectorAll("tr");
+        var rows = TableAnalyzer.GetRowsForTable(table);
         if (rows.Length == 0)
         {
             return string.Empty;
@@ -558,7 +575,7 @@ public sealed class MarkdownConverter
             for (int rowIndex = 0; rowIndex < rows.Length; rowIndex++)
             {
                 var row = rows[rowIndex];
-                var cells = row.QuerySelectorAll("th, td");
+                var cells = TableAnalyzer.GetDirectCellsForRow(row);
 
                 if (cells.Length == 0)
                 {
@@ -569,7 +586,7 @@ public sealed class MarkdownConverter
                 var cellContents = new List<string>();
                 foreach (var cell in cells)
                 {
-                    var content = ConvertChildren(cell as IElement ?? table).Trim();
+                    var content = ConvertTableCell(cell);
                     // Escape pipes in cell content
                     content = content.Replace("|", "\\|");
                     cellContents.Add(content);
@@ -578,7 +595,8 @@ public sealed class MarkdownConverter
                 sb.AppendLine("| " + string.Join(" | ", cellContents) + " |");
 
                 // Add header separator after first row if it looks like a header row
-                if (rowIndex == 0 && row.QuerySelectorAll("th").Length > 0)
+                if (rowIndex == 0 && cells.Any(cell =>
+                        cell.TagName.Equals("TH", StringComparison.OrdinalIgnoreCase)))
                 {
                     var separators = Enumerable.Repeat("---", cellContents.Count);
                     sb.AppendLine("| " + string.Join(" | ", separators) + " |");
@@ -622,9 +640,9 @@ public sealed class MarkdownConverter
     private string FlattenTable(IElement table)
     {
         var sb = new StringBuilder();
-        foreach (var row in table.QuerySelectorAll("tr"))
+        foreach (var row in TableAnalyzer.GetRowsForTable(table))
         {
-            var cells = row.QuerySelectorAll("th, td");
+            var cells = TableAnalyzer.GetDirectCellsForRow(row);
             var rowText = new List<string>();
             foreach (var cell in cells)
             {
@@ -644,6 +662,19 @@ public sealed class MarkdownConverter
             return ConvertChildren(table).Trim();
         }
         return sb.ToString().Trim();
+    }
+
+    private string ConvertTableCell(IElement cell)
+    {
+        _tableCellDepth++;
+        try
+        {
+            return ConvertChildren(cell).Trim();
+        }
+        finally
+        {
+            _tableCellDepth--;
+        }
     }
 
     private static string CreateSafeHtmlClone(IElement table)
