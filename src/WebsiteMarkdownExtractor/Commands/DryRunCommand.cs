@@ -360,7 +360,19 @@ public sealed class DryRunCommand
                         OutputQualityValid = true,
                         OutputQualityRequiresReview = false,
                         OutputQualityDiagnostics = Array.Empty<string>(),
-                        Warnings = warnings
+                        Warnings = warnings,
+                        ConfidenceModel = ConfidenceModelFactory.Create(
+                            analysis?.Confidence,
+                            GetSelectionSource(analysis?.ContentSelectorOrMethod),
+                            analysis?.Disposition.Kind ?? PageDispositionDecisionKind.NeedsReview,
+                            metadataConfidence: GetMetadataConfidence(analysis?.Metadata),
+                            languageConfidence: analysis?.Language.Confidence,
+                            outputValid: null,
+                            completeness: ConfidenceModelFactory.CreateCompleteness(analysis?.Completeness),
+                            dispositionReason: analysis?.Disposition.Reason ?? "",
+                            processingState: "processing-ready"),
+                        DispositionReason = analysis?.Disposition.Reason,
+                        ProcessingState = "processing-ready"
                     };
                     sitePageStates.Add(pageState);
                     allPageStates.Add(pageState);
@@ -401,7 +413,10 @@ public sealed class DryRunCommand
                         Warnings = warnings,
                         FailureDetails = rerunDecision.Action == RerunAction.RequiresReview
                             ? rerunDecision.Reason
-                            : null
+                            : null,
+                        ConfidenceModel = pageState.ConfidenceModel,
+                        DispositionReason = pageState.DispositionReason,
+                        ProcessingState = pageState.ProcessingState
                     });
 
                     if (rerunDecision.ShouldWrite &&
@@ -485,7 +500,10 @@ public sealed class DryRunCommand
                     MatchedRuleProfile = state.MatchedRuleProfile,
                     ContentSelectorOrMethod = state.ContentSelectorOrMethod,
                     ErrorPageStatus = state.ErrorPageStatus,
-                    Warnings = state.Warnings
+                    Warnings = state.Warnings,
+                    ConfidenceModel = state.ConfidenceModel,
+                    DispositionReason = state.DispositionReason,
+                    ProcessingState = state.ProcessingState
                 }).ToArray(),
                 Totals = totals
             };
@@ -705,6 +723,11 @@ public sealed class DryRunCommand
                 classification,
                 language,
                 configuration.Defaults.LanguageFilter);
+            var completeness = new ContentCompletenessService().Evaluate(
+                page.Document!,
+                candidates,
+                boilerplate,
+                configuration.Defaults.MinimumContentCharacters);
 
             result[page.SourceRelativePath] = new DryRunPageAnalysis(
                 characterCount,
@@ -721,7 +744,8 @@ public sealed class DryRunCommand
                 warnings,
                 metadata,
                 language,
-                boilerplate);
+                boilerplate,
+                completeness);
         }
 
         return result;
@@ -741,7 +765,31 @@ public sealed class DryRunCommand
         IReadOnlyList<string> Warnings,
         AuthorDateMetadataResult Metadata,
         LanguageClassificationResult Language,
-        BoilerplateDetectionResult Boilerplate);
+        BoilerplateDetectionResult Boilerplate,
+        ContentCompletenessResult Completeness);
+
+    private static ContentCandidateSelectionSource GetSelectionSource(string? method)
+    {
+        if (string.Equals(method, "configured-selector", StringComparison.OrdinalIgnoreCase))
+            return ContentCandidateSelectionSource.ConfiguredSelector;
+        if (string.Equals(method, "discovered-template", StringComparison.OrdinalIgnoreCase))
+            return ContentCandidateSelectionSource.DiscoveredTemplate;
+        if (string.Equals(method, "generic-fallback", StringComparison.OrdinalIgnoreCase))
+            return ContentCandidateSelectionSource.GenericFallback;
+        if (!string.IsNullOrWhiteSpace(method) &&
+            !string.Equals(method, "none", StringComparison.OrdinalIgnoreCase))
+            return ContentCandidateSelectionSource.ConfiguredSelector;
+        return ContentCandidateSelectionSource.None;
+    }
+
+    private static double GetMetadataConfidence(AuthorDateMetadataResult? metadata) =>
+        metadata?.Confidence switch
+        {
+            MetadataConfidenceCategory.High => 0.90,
+            MetadataConfidenceCategory.Medium => 0.65,
+            MetadataConfidenceCategory.Low => 0.35,
+            _ => 0.35
+        };
 
     private static IReadOnlyList<string> BuildMeaningfulComponents(string sourceRelativePath)
     {

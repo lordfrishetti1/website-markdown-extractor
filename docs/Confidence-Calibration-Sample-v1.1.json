@@ -1,0 +1,969 @@
+{
+  "manifest_version": "confidence-calibration-v1",
+  "sampling_seed": "20261215",
+  "target_rows": 96,
+  "tuning_rows": 64,
+  "held_out_rows": 32,
+  "rows": [
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\geocities_com\\gen1.htm",
+      "source_hash": "433801cc1174491ae6f7cad37c34a2db7a682c82f0b4f83a2eb768fdf8967b24",
+      "website": "geocities_com",
+      "stratum": "historical-prose",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gj_net\\~samatm\\Sermon47Big.htm",
+      "source_hash": "6064de6e483b15aae90af6bc0ea0ed17c24f858f39b422156da5a991df29ad14",
+      "website": "gj_net",
+      "stratum": "historical-prose",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\geocities_com\\cdef.htm",
+      "source_hash": "60bc689c910841e329c5889a08b79d262a936586cf5e642798c0adb79368cc1b",
+      "website": "geocities_com",
+      "stratum": "historical-prose",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gj_net\\~samatm\\Sermon43Contend.htm",
+      "source_hash": "760e4c0e13d2ad2872b4011c75b463952cede396cff56d0eccdb9ea6794e4e05",
+      "website": "gj_net",
+      "stratum": "historical-prose",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\ds-churchofchrist_org\\answer_world.html",
+      "source_hash": "79376aa4145c9741092848bdaadc5bf3ca4eb6f4dafa17444fabf93fd5c07124",
+      "website": "ds-churchofchrist_org",
+      "stratum": "historical-prose",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\ds-churchofchrist_org\\4_Aug_02.html",
+      "source_hash": "a131adf99d5701f0c439fce0b0e0737db6d1ed34156e431e3d9ef1af89c1b3a9",
+      "website": "ds-churchofchrist_org",
+      "stratum": "historical-prose",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gospelway_com\\children-consistency.htm",
+      "source_hash": "a88e5bf99c4ba9b35842d6f23256fadc71636714745f91d4f7b0fd93ed31d395",
+      "website": "gospelway_com",
+      "stratum": "historical-prose",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gj_net\\~samatm\\Sermon42DeathChrist.htm",
+      "source_hash": "b39cd72f52f0ce339746eb8738c169499f0151e833a5ab9a67a05bfd74b2a7b9",
+      "website": "gj_net",
+      "stratum": "historical-prose",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\geocities_com\\teachc.htm",
+      "source_hash": "bf076d509a960c1c0a3cc2b41282ad81a885805a203859fe6d0983cff56950ba",
+      "website": "geocities_com",
+      "stratum": "historical-prose",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\geocities_com\\change.htm",
+      "source_hash": "d9167e3efd26bd15c19e093b3ff1304b37dd4d8d1b8ed84d2ca5bba04baa61cb",
+      "website": "geocities_com",
+      "stratum": "historical-prose",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gj_net\\~samatm\\Sermon30Wrong.htm",
+      "source_hash": "ea1aea2784cff826bcfc2145ab39273a3e48e76cf3951afe545d018503a757e7",
+      "website": "gj_net",
+      "stratum": "historical-prose",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gospelway_com\\help_troubles-spa3.htm",
+      "source_hash": "f1281e042f4e5bdaf4c6f3363ad1d2d32fbcb8c1cb9173eabdb34803aba81cec",
+      "website": "gospelway_com",
+      "stratum": "historical-prose",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\god-answers_org\\as_bible\\B01C012.htm",
+      "source_hash": "078ed25665cd355abf959321fa8154c61cb731272257a231d16db0fdcfc67a23",
+      "website": "god-answers_org",
+      "stratum": "modern-semantic",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\electronicgospel.com\\articles\\2009\\10\\27\\they-devoted-themselves.html",
+      "source_hash": "36ef4f74bd2535aeca54d2123f62326901b91f5513662350537e6f5c0e57bc5d",
+      "website": "electronicgospel.com",
+      "stratum": "modern-semantic",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\jimmcguiggan_com\\93.htm",
+      "source_hash": "3db8296e774938ef8675c2b12bc754edff9f0ee5c8fb9e982a7dffc4621cec6e",
+      "website": "jimmcguiggan_com",
+      "stratum": "modern-semantic",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\jimmcguiggan_com\\despised.htm",
+      "source_hash": "61cb7266e4d97b39f7d94324932663aea00bf5fb1f3c1b86b0bb0cc6e56fe1eb",
+      "website": "jimmcguiggan_com",
+      "stratum": "modern-semantic",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\ds-churchofchrist_org\\gospel_meetings.html",
+      "source_hash": "75e43052deb5834a50345980cc52187f65f967e903483d54506c5d37ef50cf5f",
+      "website": "ds-churchofchrist_org",
+      "stratum": "modern-semantic",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\electronicgospel.com\\articles\\index165f.html",
+      "source_hash": "817f7fb45798eaa511697b00a355cfc09a273ccc89c046e1dbeefaf875a5835d",
+      "website": "electronicgospel.com",
+      "stratum": "modern-semantic",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\ds-churchofchrist_org\\helpful_links.html",
+      "source_hash": "952a85940e77f9be23072181ee3e185fdb015802fd3ede34cc804173d299a283",
+      "website": "ds-churchofchrist_org",
+      "stratum": "modern-semantic",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gospelway_com\\index6.htm",
+      "source_hash": "962fcab55c8bdcf64b8c8ecaaa7f2f076bf11bd52a031cdf184b9db6f095122a",
+      "website": "gospelway_com",
+      "stratum": "modern-semantic",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gospelway_com\\orderfrm4.htm",
+      "source_hash": "975507ccc0d715f1f46acba89ea22e07a9968be1400585637ac08094282f3a8b",
+      "website": "gospelway_com",
+      "stratum": "modern-semantic",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\god-answers_org\\as_bible\\B03C012.htm",
+      "source_hash": "b353abe6e30728810979f43bdfdd1546a4b267a11821de53c53ae3440edb9b3e",
+      "website": "god-answers_org",
+      "stratum": "modern-semantic",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\katycoc_com\\sermons\\index.html",
+      "source_hash": "b714d8fbdfebfc74693e96f4aef686563ca929f00b79bd955f239259fd8affcd",
+      "website": "katycoc_com",
+      "stratum": "modern-semantic",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\livingletters_org\\lesson13q1c.htm",
+      "source_hash": "c7e8db9eb1a3f556e60ad0a9fd0e55e2e686b84441069f637c2927380e1eaa97",
+      "website": "livingletters_org",
+      "stratum": "modern-semantic",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\The Restoration Movement .com\\www.therestorationmovement.com\\clear_creek_cemetery.htm",
+      "source_hash": "094d98732b9831a9911f8c5b2389499522438ca771b3b3736d71f10d2dd6ed13",
+      "website": "The Restoration Movement .com",
+      "stratum": "table-layout",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\EO_HTML\\index.html",
+      "source_hash": "27dd0c92c0e3d5f006070eb5fe078232d4ef56eb58598045db30dca4832ec83b",
+      "website": "EO_HTML",
+      "stratum": "table-layout",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\The Restoration Movement .com\\www.therestorationmovement.com\\franklin,j.htm",
+      "source_hash": "331f338a1a5d106dcdfb5415b6c3e5c0e5991947b165b2bc43eb72cae49febea",
+      "website": "The Restoration Movement .com",
+      "stratum": "table-layout",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\EO_HTML\\proc.htm",
+      "source_hash": "3edcc08c1afaad0f59609d4235175ba2098601d29eec74e46f1308507fd4305b",
+      "website": "EO_HTML",
+      "stratum": "table-layout",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\EO_HTML\\HOME-B~1.HTM",
+      "source_hash": "58a4c46c87e7b194c892cb3b1b5da60162001702eff204e38e5d94f681b82378",
+      "website": "EO_HTML",
+      "stratum": "table-layout",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\EO_HTML\\1PE\\1PE_17.HTM",
+      "source_hash": "8c640f09d8e418b9a2eca47d8c9c72e62449ec1be3ac0d276fdc7e6aff92b486",
+      "website": "EO_HTML",
+      "stratum": "table-layout",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\churchofchristoroville.com\\Volume0-1999\\0_2.htm",
+      "source_hash": "a5bb9c12681aad29e57de62bf357f7083ae7a94208b704f16f8354ff2dc3454a",
+      "website": "churchofchristoroville.com",
+      "stratum": "table-layout",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\churchofchristoroville.com\\liveff.htm",
+      "source_hash": "a7080e6344c62b232756a86bb07f7516facdb0fb718876a9662ec6cd334dd80b",
+      "website": "churchofchristoroville.com",
+      "stratum": "table-layout",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\churchofchristoroville.com\\meetingnotes.htm",
+      "source_hash": "a77201e25b76b6384c43f31037a1487b3f79d0482e334b303e0cc4abc976c4b1",
+      "website": "churchofchristoroville.com",
+      "stratum": "table-layout",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\The Restoration Movement .com\\www.therestorationmovement.com\\boles,_hj.htm",
+      "source_hash": "c70f11d55c8498b636d0add8834e09d0b52eb92af115ea7aec516efa363a6fc5",
+      "website": "The Restoration Movement .com",
+      "stratum": "table-layout",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\The Restoration Movement .com\\www.therestorationmovement.com\\brewer,gc.htm",
+      "source_hash": "e7281d39d0298c2ac023dbb0d7ccc825d8241014bb305a19fa11ef6c53256333",
+      "website": "The Restoration Movement .com",
+      "stratum": "table-layout",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\churchofchristoroville.com\\contact.htm",
+      "source_hash": "f4d1daf3549f3266e3e059c9b8917ecf9fb3d39ff1db28f79172f8c029132cbf",
+      "website": "churchofchristoroville.com",
+      "stratum": "table-layout",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\newtestamentchurch_org\\A\\Fairbanks\\Frame-Left\\scriptures\\Romans15_4.htm",
+      "source_hash": "0c1adc73d88c4937ead39dfe12070774934a0f800604d8eff4b2a01c99a12f52",
+      "website": "newtestamentchurch_org",
+      "stratum": "wordpress",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\newportweb_com\\churchofchrist\\QUESTONS ON CREMATION AND PREDESTINATION  (1).htm",
+      "source_hash": "2992f77cfc0335f1a0357e0b2b60790c0e226ec7fbd0d30a67ff387addae1586",
+      "website": "newportweb_com",
+      "stratum": "wordpress",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\newtestamentchurch_org\\A\\cedarhurst\\Frame-Left\\scriptures\\Romans16_16.htm",
+      "source_hash": "3b4f8e37228a6258fff479b6e7a7c585e9a9a438d5ce7fd42d3d74b116bf1385",
+      "website": "newtestamentchurch_org",
+      "stratum": "wordpress",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gjcoc.us\\1-peter-02-04-10-jesus-cornerstone-or-stumblingstone\\index.html",
+      "source_hash": "68f874a0635dbcaffeb1f547df64ed2d7f2d9692a361ef9a1e077c841408bac0",
+      "website": "gjcoc.us",
+      "stratum": "wordpress",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\newportweb_com\\churchofchrist\\DO YOU LOVE JESUS (1).htm",
+      "source_hash": "6b118e1b379513d6d138367794135a0c11c0c283ef4ba30d730c8e0c2bf1885f",
+      "website": "newportweb_com",
+      "stratum": "wordpress",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\livingletters_org\\lesson6q1c2.htm",
+      "source_hash": "6f7accad24e4efddb6998ad65f994b2ee46488aea170bb53bd744341c288e3ff",
+      "website": "livingletters_org",
+      "stratum": "wordpress",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\livingletters_org\\oldwine.htm",
+      "source_hash": "736b464eea02ff95b08b65808787cc4b8a6e61a0d51845c49ce64117563d7fcd",
+      "website": "livingletters_org",
+      "stratum": "wordpress",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gjcoc.us\\1-samuel-01-01-02-10-hannah-a-woman-of-faith\\index.html",
+      "source_hash": "77c717ef28bf98983791c7ed57d83510e0936f70fd48db38814937b1b00d10c5",
+      "website": "gjcoc.us",
+      "stratum": "wordpress",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\newportweb_com\\churchofchrist\\THE PROPER ATTITUDE TOWARD SEX (PT. 1) (1).htm",
+      "source_hash": "796490461a83c84d1756e3a0fbf4a53c1ed9773d3b8b4b6c7bd97bf7a94e71de",
+      "website": "newportweb_com",
+      "stratum": "wordpress",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\newtestamentchurch_org\\A\\cedarhurst\\Frame-Left\\scriptures\\1Corinthians1_10.htm",
+      "source_hash": "933b84956be6feee2b3d7d3c8ab73684ba5717ebb0c8b8570af8860afb7cdb1c",
+      "website": "newtestamentchurch_org",
+      "stratum": "wordpress",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\newtestamentchurch_org\\A\\Fairbanks\\Frame-Left\\scriptures\\Luke8_11--1Peter1_23.htm",
+      "source_hash": "baf6b541665772116ba8fed1cd8d395db1423ce3733d77fe2810bd2414e86567",
+      "website": "newtestamentchurch_org",
+      "stratum": "wordpress",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gjcoc.us\\a-sense-of-urgency\\index.html",
+      "source_hash": "dda9bc95e7a627daaa20e4d52af9b1b9401eb8574e803e64bf9c4e84469cc8d4",
+      "website": "gjcoc.us",
+      "stratum": "wordpress",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\oldwireroadchurch_com\\student.html",
+      "source_hash": "30a0bab185ed944bdb93442bf19fd8c0370317ee4017f42de877479331b7b671",
+      "website": "oldwireroadchurch_com",
+      "stratum": "navigation-heavy",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\restmov\\digital\\jph\\JPH159H.HTM",
+      "source_hash": "3a1eabd1e9dcf69027630918c2c389a809fb9eb9a783e8d3af7f099b8b966582",
+      "website": "restmov",
+      "stratum": "navigation-heavy",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\noeo_net\\Justification 1.htm",
+      "source_hash": "3e4a54e912f17c5ad7c1a05b1eea947f7f0c579cb4aaf0e4222218bbbc667a26",
+      "website": "noeo_net",
+      "stratum": "navigation-heavy",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\padfield_com\\1997\\wedding.html",
+      "source_hash": "3f6e809ead0c3d1899c92f84e39297d97d81b153da3986cceb4b794f53501745",
+      "website": "padfield_com",
+      "stratum": "navigation-heavy",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\or_us\\Html\\Chhis3.htm",
+      "source_hash": "647a904104ad254bee9907f36cf0537469dc7dc8e8c8481c9efda12896950e71",
+      "website": "or_us",
+      "stratum": "navigation-heavy",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\restmov\\digital\\jph\\JPH152.HTM",
+      "source_hash": "6d88fcd3677c09cce73d4ed46e96e018bd8c067c5614121b93e6ea6c3c74ecde",
+      "website": "restmov",
+      "stratum": "navigation-heavy",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\oldwireroadchurch_com\\fulfilled_prophecies_and_gods_promises.html",
+      "source_hash": "8833887d280e1b675ebfa7282c97b1f3e89013b9494db27edea8addd9c1f0ca9",
+      "website": "oldwireroadchurch_com",
+      "stratum": "navigation-heavy",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\oldwireroadchurch_com\\questions.asp8.htm",
+      "source_hash": "94015d52a6f068050d8ed91014dc08aa38795916b14515502c666b9df9878bc2",
+      "website": "oldwireroadchurch_com",
+      "stratum": "navigation-heavy",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\oldwireroadchurch_com\\visit.html",
+      "source_hash": "99c9b55a0c84505f6adc240d70ac55c70ae53aae94c05fd250a2096da5d343d8",
+      "website": "oldwireroadchurch_com",
+      "stratum": "navigation-heavy",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\oldpaths_com\\biograph.html",
+      "source_hash": "b8fbaf763ac5ead3ec040993bca4f90c97cdd06ed3b39c38a9d117cab99bd495",
+      "website": "oldpaths_com",
+      "stratum": "navigation-heavy",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\padfield_com\\1996\\humble.html",
+      "source_hash": "c60c704c57efd5d3dd7a41ad5b910d75ed3353979fc0f247c55880cf464d04ad",
+      "website": "padfield_com",
+      "stratum": "navigation-heavy",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\padfield_com\\1995\\armor.html",
+      "source_hash": "e20fb252cefbd0695e7a29ec6128a23f06b83c5c21b6549ec5d0101bc62217d2",
+      "website": "padfield_com",
+      "stratum": "navigation-heavy",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\restmov\\digital\\jph\\JPH033.HTM",
+      "source_hash": "24a6c0f90694d6c314b0dfa691a141f15948bad74d72baa2c0d879064e887689",
+      "website": "restmov",
+      "stratum": "error-redirect",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\jordanpark_org\\kjv\\40-mat-a.html",
+      "source_hash": "362b50a9766e5b2ae2ef4aa07a87474fdd14d95b1986a2a800b004c60d6ee69f",
+      "website": "jordanpark_org",
+      "stratum": "error-redirect",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\noeo_net\\centerWindow(.htm",
+      "source_hash": "4c99fdf24f27fdbc081c27454908f4bbd5b3a13f9ddd5deaa79e25201916d53f",
+      "website": "noeo_net",
+      "stratum": "error-redirect",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\noeo_net\\notes_on_pistis.htm",
+      "source_hash": "5af9afe702facd38dddc3ff5ab5a66dd87ebe9592d4ba1127eeca1d132baf697",
+      "website": "noeo_net",
+      "stratum": "error-redirect",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\restmov\\digital\\jph\\JPH022.HTM",
+      "source_hash": "85f3d712b1179256a82db713dc292a78af173d6a27f82a0b71afea30d12d81d5",
+      "website": "restmov",
+      "stratum": "error-redirect",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\god-answers_org\\Bible\\EvangelismHandbook\\ex_god_files\\editdata.mso.htm",
+      "source_hash": "99d48375fd2b5d481b71eeb992f880571061050258cdca2110e7480e1c47e7d3",
+      "website": "god-answers_org",
+      "stratum": "error-redirect",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\gjcoc.us\\author\\andy\\Living-Epistles.html",
+      "source_hash": "9c7908cfc15219e291cb95291201d140a9b1b3625b9ac62c3ef28e7969c34390",
+      "website": "gjcoc.us",
+      "stratum": "error-redirect",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\marshall_edu\\~cole8\\sermons\\MDR_files\\filelist.xml.htm",
+      "source_hash": "c2e769bff224820ffc38ac5b04224b8b22790fd08f07e00c2f2829fd5c975897",
+      "website": "marshall_edu",
+      "stratum": "error-redirect",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\noeo_net\\bible2.htm",
+      "source_hash": "c4c77eb8dc77943ba5faadf79b0c2f8f6ce6f2a451225fa670398a27956b48d9",
+      "website": "noeo_net",
+      "stratum": "error-redirect",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\newportweb_com\\churchofchrist\\RELATIONSHIPS WITH OUR IN-LAWS.htm",
+      "source_hash": "ef1663411b1ecfcd6b72dd538699f42e8e01e8fea8a770638ed49d50fc4a9ade",
+      "website": "newportweb_com",
+      "stratum": "error-redirect",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\jordanpark_org\\kjv\\39-mal.html",
+      "source_hash": "fa80e5ff92502623decf003f8e2da825ac524d32316103e12a164d259a4aa104",
+      "website": "jordanpark_org",
+      "stratum": "error-redirect",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\jordanpark_org\\kjv\\42-luke-c.html",
+      "source_hash": "fd8fa11f8b63b7d53213a7fc1a3c3db4b5b2904bc74505f3c5e9612771335d5d",
+      "website": "jordanpark_org",
+      "stratum": "error-redirect",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\katycoc_com\\sermons\\990418b.htm",
+      "source_hash": "04e1c9c28d203ac8d1ca0cb90d105d0a30463440eac832aadba0e5a7f6497dfc",
+      "website": "katycoc_com",
+      "stratum": "metadata-sparse",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\churchofchrist\\012400-a.htm",
+      "source_hash": "108ab595dd848a906ddf79929c293e0d751c3615e892eb139e73977de339d9eb",
+      "website": "churchofchrist",
+      "stratum": "metadata-sparse",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\electronicgospel.com\\articles\\2009\\10\\13\\a-member-of-the-bodya28b.html",
+      "source_hash": "2f9572f373b4f95f1b87a3d5267256cfaca9b0381d1b415089882865a39c26fc",
+      "website": "electronicgospel.com",
+      "stratum": "metadata-sparse",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\katycoc_com\\sermons\\010305a.htm",
+      "source_hash": "45260b5aa3c65886c6f9068e997a1f12a44bd08dda355540db1477c6be80c29c",
+      "website": "katycoc_com",
+      "stratum": "metadata-sparse",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\jimmcguiggan_com\\answer.asp11.htm",
+      "source_hash": "5c25228dde8fd92fceee799c55564c62222baaee996141e517b2e18c9e32a3e4",
+      "website": "jimmcguiggan_com",
+      "stratum": "metadata-sparse",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\jimmcguiggan_com\\answer.asp2.htm",
+      "source_hash": "76be7f36464625a894112bc4f2a4389010073a4aff5a49f35af91beb1f6d71db",
+      "website": "jimmcguiggan_com",
+      "stratum": "metadata-sparse",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\jordanpark_org\\kjv\\08-ruth.html",
+      "source_hash": "7c8e34668204c1d567739a2344a9e8dc8a94f891c9318790b597908e1d69ed25",
+      "website": "jordanpark_org",
+      "stratum": "metadata-sparse",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\churchofchrist\\article085.htm",
+      "source_hash": "a6c62f0ce33d68ef06eac2c5201e2a569dabab80c3e2a9b4ed03e3356bc9316b",
+      "website": "churchofchrist",
+      "stratum": "metadata-sparse",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\god-answers_org\\bibleschool.htm",
+      "source_hash": "aacca5be59d4aa19882dbb79446eac9ecb99235a3412236ad5eef9e50ce6aac3",
+      "website": "god-answers_org",
+      "stratum": "metadata-sparse",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\churchofchrist\\article092.htm",
+      "source_hash": "ddcfd98745b3afdff5afdaf2f99db721bcfa5ee8fdfa790d6ec38d64a87dffb9",
+      "website": "churchofchrist",
+      "stratum": "metadata-sparse",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\churchofchrist\\article070.htm",
+      "source_hash": "ed70205a6345773873fc4d0273cd5a0c1f7023a748688198941d65f6aa22fe51",
+      "website": "churchofchrist",
+      "stratum": "metadata-sparse",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\katycoc_com\\sermons\\990321a.htm",
+      "source_hash": "f870b7a3b5dc3cef689a68020421d6d8a25c0194e6a31b42e2bbb9d40794439e",
+      "website": "katycoc_com",
+      "stratum": "metadata-sparse",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\oldpaths_com\\bib5.html",
+      "source_hash": "0520b8201f39b78ffcc9ace9c56250e537d0f117b7a0b3b68bebe203561a90c7",
+      "website": "oldpaths_com",
+      "stratum": "complex-structure",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\oldpaths_com\\acceptab2.html",
+      "source_hash": "111e89cb1b5f254af62dc71bb2dce5dbe1cce4f86b7617ecfd9f9b80604816f9",
+      "website": "oldpaths_com",
+      "stratum": "complex-structure",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\or_us\\Html\\Fishers_Of_Men_2.htm",
+      "source_hash": "1cf86cd4225a329e2a2ccc0c32549d3d76f1ea13ce67227df49779d14f75466b",
+      "website": "or_us",
+      "stratum": "complex-structure",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\or_us\\Html\\Baptism_Observations.html",
+      "source_hash": "50b34dab7811422196d3d7156c46656b95ba194d1a8df2d92ea82cc97481238b",
+      "website": "or_us",
+      "stratum": "complex-structure",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\livingletters_org\\lesson152.htm",
+      "source_hash": "608448a56e85f907e95345e301c4af1716b0bd606c7356b832e3f07af3972e41",
+      "website": "livingletters_org",
+      "stratum": "complex-structure",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\marshall_edu\\~cole8\\sermons\\renewing_our_faith.htm",
+      "source_hash": "7ca57c93d614cf8b201bf59dac9f96688e0b4359abc2b0424df5603dc8959c1d",
+      "website": "marshall_edu",
+      "stratum": "complex-structure",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\electronicgospel.com\\articles\\2011\\6\\28\\he-told-you-what-is-gooda28b.html",
+      "source_hash": "86c5d1d54821d6d1bcc0cc0bd265211b979728d89ca250f7679f994855b50d31",
+      "website": "electronicgospel.com",
+      "stratum": "complex-structure",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\marshall_edu\\~cole8\\sermons\\Rearing.htm",
+      "source_hash": "c769c9af99b4a038571c8d5faab10c9bba38d6eb0323ee7a9b1100414f56bcb6",
+      "website": "marshall_edu",
+      "stratum": "complex-structure",
+      "split": "tuning",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\or_us\\Html\\Justifie.html",
+      "source_hash": "d4d5fc3a10b761562534c88c48f183e400aa58031b62f46fe4d5032eef46fa8b",
+      "website": "or_us",
+      "stratum": "complex-structure",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\marshall_edu\\~cole8\\sermons\\Pracxian.htm",
+      "source_hash": "ea8e1a934eb02bae7c0a0f63eee0dc8cc816b2c17022d5be07e1e9eb84c56748",
+      "website": "marshall_edu",
+      "stratum": "complex-structure",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\padfield_com\\1997\\drugs.html",
+      "source_hash": "f784dc1faa16b66b15afc856ef845c954db9d1bcc6b8f7997551c4e13b73b2a9",
+      "website": "padfield_com",
+      "stratum": "complex-structure",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    },
+    {
+      "source_path": "L:\\999 - Websites\\CoC\\oldpaths_com\\bibliogr.html",
+      "source_hash": "fa99f3b628b9128fa57467817fb45dd858b655e7f2f024b4c8a59a0b04944f00",
+      "website": "oldpaths_com",
+      "stratum": "complex-structure",
+      "split": "held-out",
+      "human_label": null,
+      "existing_confidence": null,
+      "existing_disposition": "unclassified"
+    }
+  ]
+}

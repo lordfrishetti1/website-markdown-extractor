@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using WebsiteMarkdownExtractor.Configuration;
 using WebsiteMarkdownExtractor.Discovery;
@@ -45,14 +46,15 @@ public sealed class HtmlDocumentLoaderTests
     [Fact]
     public async Task DetectsMetaCharsetAndPreservesLegacyEncodedText()
     {
-        const string html = "<meta charset=\"windows-1252\"><p>Caf\u00e9</p>";
+        const string html = "<meta charset=\"windows-1252\"><p>She said \"Caf\u00e9's\"</p>";
 
         var result = await LoadAsync(Encoding.Latin1.GetBytes(html));
 
         Assert.True(result.IsSuccessful);
         Assert.Equal(HtmlEncodingSource.MetaCharset, result.EncodingEvidence?.Source);
         Assert.Equal("windows-1252", result.EncodingEvidence?.EncodingName);
-        Assert.Contains("Caf\u00e9", result.Document?.QuerySelector("p")?.TextContent);
+        Assert.Equal("She said \"Caf\u00e9's\"", result.Document?.QuerySelector("p")?.TextContent);
+        Assert.Equal(0, result.ReplacementCharacterCount);
     }
 
     [Fact]
@@ -99,6 +101,26 @@ public sealed class HtmlDocumentLoaderTests
     }
 
     [Fact]
+    public async Task DecodesProvidedSourceBytesWithoutRereadingOrChangingTheFile()
+    {
+        using var fixture = new LoaderFixture();
+        var originalBytes = Encoding.UTF8.GetBytes("<p>different source bytes</p>");
+        var providedBytes = Encoding.Latin1.GetBytes(
+            "<meta charset=\"windows-1252\"><p>She said \"Caf\u00e9's\"</p>");
+        fixture.Write("source/church.org/index.html", originalBytes);
+        var discovery = new WebsiteDiscoveryService().Discover(fixture.SourceRoot);
+        var safety = new PathSafetyValidator(fixture.SourceRoot, fixture.OutputRoot);
+        var inventory = new HtmlFileDiscoveryService().Discover(discovery, safety);
+        var website = Assert.Single(inventory.Websites);
+        var file = Assert.Single(website.HtmlFiles);
+
+        var result = await _loader.LoadBytesAsync(file, website.Website, providedBytes);
+
+        Assert.Equal("She said \"Caf\u00e9's\"", result.Document?.QuerySelector("p")?.TextContent);
+        Assert.Equal(originalBytes, await File.ReadAllBytesAsync(file.AbsolutePath));
+    }
+
+    [Fact]
     public async Task ReportsParserDetectedEncodingWhenNoStrongerEvidenceExists()
     {
         const string html = "<html><body><p>Plain UTF-8 text</p></body></html>";
@@ -108,6 +130,38 @@ public sealed class HtmlDocumentLoaderTests
         Assert.Equal(HtmlEncodingSource.ParserDetected, result.EncodingEvidence?.Source);
         Assert.Equal("utf-8", result.EncodingEvidence?.EncodingName);
         Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public async Task RequiresReviewWhenUnsupportedMetaCharsetLeavesEncodingAmbiguous()
+    {
+        const string html = "<meta charset=\"unknown-encoding\"><p>Readable text</p>";
+
+        var result = await LoadAsync(Encoding.UTF8.GetBytes(html));
+
+        Assert.True(result.IsSuccessful);
+        Assert.True(result.RequiresReview);
+        Assert.Equal("unknown-encoding", result.EncodingEvidence?.DeclaredEncoding);
+        Assert.Contains(result.Diagnostics, diagnostic =>
+            diagnostic.RequiresReview &&
+            diagnostic.Message.Contains("unsupported encoding", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task RequiresReviewForEvenOneReplacementCharacter()
+    {
+        var bytes = Encoding.UTF8.GetBytes("<meta charset=\"utf-8\"><p>")
+            .Concat(new byte[] { 0xFF })
+            .Concat(Encoding.UTF8.GetBytes("</p>"))
+            .ToArray();
+
+        var result = await LoadAsync(bytes);
+
+        Assert.Equal(1, result.ReplacementCharacterCount);
+        Assert.True(result.RequiresReview);
+        Assert.Contains(result.Diagnostics, diagnostic =>
+            diagnostic.RequiresReview &&
+            diagnostic.Message.Contains("replacement character", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -155,6 +209,8 @@ public sealed class HtmlDocumentLoaderTests
             result.EncodingEvidence?.Source == HtmlEncodingSource.GlobalFallback,
             string.Join(" | ", result.Diagnostics.Select(diagnostic => diagnostic.Message)));
         Assert.Contains("Caf\u00e9", result.HtmlText);
+        Assert.Equal("not-a-real-encoding", result.EncodingEvidence?.DeclaredEncoding);
+        Assert.True(result.RequiresReview);
         Assert.Contains(result.Diagnostics, diagnostic =>
             !diagnostic.IsError && diagnostic.Message.Contains("unsupported encoding", StringComparison.OrdinalIgnoreCase));
     }
@@ -176,7 +232,11 @@ public sealed class HtmlDocumentLoaderTests
         var website = Assert.Single(inventory.Websites);
         var file = Assert.Single(website.HtmlFiles);
 
-        return await _loader.LoadAsync(file, website.Website, configuration);
+        var originalHash = SHA256.HashData(bytes);
+        var result = await _loader.LoadAsync(file, website.Website, configuration);
+        var sourceHash = SHA256.HashData(await File.ReadAllBytesAsync(file.AbsolutePath));
+        Assert.Equal(originalHash, sourceHash);
+        return result;
     }
 
     private sealed class LoaderFixture : IDisposable

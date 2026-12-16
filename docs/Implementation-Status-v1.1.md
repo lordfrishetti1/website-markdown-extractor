@@ -210,3 +210,82 @@ All Milestone 43 acceptance criteria are satisfied. Milestone 44 is the next mil
 - Automatic translation remains excluded from scope and implementation.
 
 All Milestone 44 acceptance criteria are satisfied. The v1.1 implementation plan is complete.
+
+## Confidence-model audit
+
+- Completed the read-only `CONFIDENCE-AUDIT` requested for the v1.1 release line.
+- Audited candidate scoring, configured/generic fallback, template evidence, error classification, boilerplate handling, disposition, output quality, and real churchofchrist report values.
+- Recorded the complete audit and recommendations in [docs/Confidence-Model-Audit-v1.1.md](/J:/Content Extraction/docs/Confidence-Model-Audit-v1.1.md).
+- No scoring weights, thresholds, disposition behavior, archive HTML, production Markdown, or production manifests were changed.
+- No replacement confidence model was implemented.
+- Release build succeeded.
+
+## Confidence-model implementation milestone 45
+
+- Added the additive, versioned confidence-result model and report/manifest/frontmatter schema fields.
+- Preserved the legacy candidate heuristic and existing page-disposition behavior.
+- Added synthetic confidence-model compatibility and round-trip coverage.
+- Release build succeeded with 0 errors.
+- Complete Release test suite passed: 582/582.
+- Read-only real-world explain validation covered 3 diverse pages.
+- No application confidence score, threshold, or disposition logic was changed.
+- No source HTML, production Markdown, or production manifests were modified.
+
+All Milestone 45 acceptance criteria are satisfied. Milestone 46 is next and was not started.
+
+## Confidence-model implementation milestone 46
+
+- Added deterministic, evidence-only content-completeness diagnostics.
+- Reported retention, short-selection, outside-region, and heading evidence across confidence-model surfaces.
+- Completeness did not affect candidate selection, page disposition, reruns, or output writes.
+- Release build succeeded with 0 errors.
+- Complete Release test suite passed: 584/584.
+- Read-only explain validation covered 3 diverse pages with unchanged dispositions.
+- No source HTML, production Markdown, or production manifests were modified.
+
+All Milestone 46 acceptance criteria are satisfied. Milestone 47 is next and was not started.
+
+## Confidence-model implementation milestone 47
+
+- Added independent structural-fidelity evidence for headings, paragraphs, lists, quotations, tables, images, emphasis, and preformatted content.
+- Wired structural evidence into confidence-model reports and explain output.
+- Preserved existing conversion and table-retention behavior.
+- Release build succeeded with 0 errors.
+- Complete Release test suite passed: 589/589.
+- Read-only real-layout validation covered historical, table, and error pages.
+- No source HTML, production Markdown, or manifests were modified.
+
+All Milestone 47 acceptance criteria are satisfied. Milestone 48 is next and was not started.
+
+## Confidence-model implementation milestone 48
+
+- Removed metadata-derived title/author/structured-article bonuses from candidate scoring.
+- Preserved separate metadata and language reporting and English-only disposition behavior.
+- Added candidate parity and acceptance regressions for metadata-sparse articles.
+- Release build succeeded with 0 errors.
+- Complete Release test suite passed: 590/590.
+- Read-only real-page validation covered missing metadata, author metadata, English, and Arabic.
+- No source HTML, production Markdown, manifests, or English-only disposition logic was changed.
+
+All Milestone 48 acceptance criteria are satisfied. Milestone 49 is next and was not started.
+
+## Confidence-model implementation milestone 49
+
+- Unified disposition reason, processing state, selection source, and confidence meaning across reports and explain.
+- Added explicit generic-fallback ready explanations.
+- Preserved shared page disposition and output behavior.
+- Release build succeeded with 0 errors.
+- Complete Release test suite passed: 591/591.
+- Read-only ready/rejected validation passed.
+- No source HTML, production Markdown, manifests, thresholds, or disposition logic was changed.
+
+All Milestone 49 acceptance criteria are satisfied. Milestone 50 is next and was not started.
+
+## Confidence-model implementation milestone 50
+
+- Added deterministic calibration models, manifest service, metrics, and the 96-row unlabeled sample manifest.
+- Verified all 96 source hashes against the archive without modifying source files.
+- Release build succeeded with 0 errors.
+- Complete Release test suite passed: 596/596.
+- The milestone remains IN PROGRESS because human ground-truth labels and held-out metrics are not complete.
+- Milestone 51 is blocked until human-reviewed labels and held-out evidence exist.

@@ -100,6 +100,11 @@ public sealed class ReportWriter
             "metadata_confidence","language_confidence","missing_images","asset_references",
             "exact_duplicate_group_id","near_duplicate_group_ids",
             "output_quality_valid","output_quality_requires_review","output_quality_diagnostics",
+            "confidence_model_version","selection_source","selection_confidence","selection_status",
+            "boilerplate_confidence_status","completeness_confidence_status","structure_confidence_status",
+            "metadata_confidence_status","language_confidence_status","validity_confidence_status","disposition",
+            "completeness_retention","completeness_evidence",
+            "disposition_reason","processing_state",
             "source_fingerprint_status","output_modification_status","warnings","failure_details"
         };
 
@@ -127,6 +132,21 @@ public sealed class ReportWriter
                 page.OutputQualityValid ? "true" : "false",
                 page.OutputQualityRequiresReview ? "true" : "false",
                 string.Join(" | ", page.OutputQualityDiagnostics),
+                page.ConfidenceModel.ModelVersion,
+                page.ConfidenceModel.SelectionSource,
+                page.ConfidenceModel.Selection.Confidence?.ToString("0.####") ?? "",
+                page.ConfidenceModel.Selection.Status,
+                page.ConfidenceModel.Boilerplate.Status,
+                page.ConfidenceModel.Completeness.Status,
+                page.ConfidenceModel.Structure.Status,
+                page.ConfidenceModel.Metadata.Status,
+                page.ConfidenceModel.Language.Status,
+                page.ConfidenceModel.Validity.Status,
+                page.ConfidenceModel.Disposition,
+                page.ConfidenceModel.Completeness.Confidence?.ToString("0.####") ?? "",
+                string.Join(" | ", page.ConfidenceModel.Completeness.Evidence),
+                page.DispositionReason ?? page.ConfidenceModel.DispositionReason,
+                page.ProcessingState ?? page.ConfidenceModel.ProcessingState,
                 page.SourceFingerprintStatus,page.OutputModificationStatus,
                 string.Join(" | ", page.Warnings),page.FailureDetails
             };
@@ -159,8 +179,8 @@ public sealed class ReportWriter
         sb.AppendLine();
         sb.AppendLine("## Pages");
         sb.AppendLine();
-        sb.AppendLine("| Status | Source | Title | Final filename | Confidence | Language | Author | Date | Quality | Duplicate | Warnings |");
-        sb.AppendLine("|---|---|---|---|---:|---|---|---|---|---|---|");
+        sb.AppendLine("| Status | Source | Title | Final filename | Legacy confidence | Selection source | Disposition | Disposition reason | Processing state | Structure | Language | Author | Date | Quality | Duplicate | Warnings |");
+        sb.AppendLine("|---|---|---|---|---:|---|---|---|---|---|---|---|---|---|---|---|");
         foreach (var page in report.Pages)
         {
             sb.Append("| ")
@@ -169,6 +189,11 @@ public sealed class ReportWriter
               .Append(EscapeMarkdown(page.DetectedTitle)).Append(" | ")
               .Append(EscapeMarkdown(page.FinalFilename)).Append(" | ")
               .Append(page.Confidence?.ToString("0.####") ?? "").Append(" | ")
+              .Append(EscapeMarkdown(page.ConfidenceModel.SelectionSource)).Append(" | ")
+              .Append(EscapeMarkdown(page.ConfidenceModel.Disposition)).Append(" | ")
+              .Append(EscapeMarkdown(page.DispositionReason ?? page.ConfidenceModel.DispositionReason)).Append(" | ")
+              .Append(EscapeMarkdown(page.ProcessingState ?? page.ConfidenceModel.ProcessingState)).Append(" | ")
+              .Append(EscapeMarkdown(page.ConfidenceModel.Structure.Status)).Append(" | ")
               .Append(EscapeMarkdown(page.DetectedLanguage)).Append(" | ")
               .Append(EscapeMarkdown(page.Author)).Append(" | ")
               .Append(EscapeMarkdown(page.PublicationDate)).Append(" | ")

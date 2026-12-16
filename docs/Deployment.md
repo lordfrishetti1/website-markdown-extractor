@@ -65,6 +65,50 @@ Without a published build, from the repository: `dotnet run --project src\Websit
 
 Tip: try `dry-run` into a disposable output directory first.
 
+## Human calibration review interface
+
+Launch the local review interface from the repository:
+
+```powershell
+dotnet run --project src\WebsiteMarkdownExtractor\WebsiteMarkdownExtractor.csproj -c Release -- review
+```
+
+Then open `http://127.0.0.1:43120/`. The server binds only to
+`127.0.0.1`; it does not listen on external network interfaces.
+
+Optional arguments:
+
+```powershell
+dotnet run --project src\WebsiteMarkdownExtractor\WebsiteMarkdownExtractor.csproj -c Release -- review --manifest docs\Confidence-Calibration-Sample-v1.1.json --config examples\extractor.example.yaml --reviews D:\CalibrationReviews --port 43120
+```
+
+The default review view contains tuning samples only. Held-out samples
+remain hidden until an explicit held-out evaluation is requested.
+
+### Review workflow
+
+1. Start at the first unreviewed tuning sample.
+2. Compare the safely rendered HTML on the left with the disposable
+   Markdown preview on the right.
+3. Use **Raw HTML / Markdown** for source text and
+   **Diagnostics** for extraction diagnostics.
+4. Complete the six extraction judgments, page classification, extractor
+   classification result, and overall verdict.
+5. Use **Save** or **Save and Next**. **Skip** preserves a skipped record
+   and advances.
+6. Stop and restart at any time. Saved records are loaded automatically.
+
+Review records are written atomically to
+`%LOCALAPPDATA%\WebsiteMarkdownExtractor\calibration-reviews` by default.
+The `--reviews` argument changes that location. Back up this directory
+separately; each record is a versioned JSON file keyed by stable sample ID.
+
+Source HTML is strictly read-only. The review interface verifies each
+source SHA-256 fingerprint, blocks paths outside `L:\`, blocks
+symlinks/reparse points, and creates Markdown previews only in memory.
+It does not write to `L:\`, production Markdown, or calibration manifests.
+
+
 ## Source and output rules
 
 - The source and output directories must not contain one another. Output is written only below the output directory.

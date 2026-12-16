@@ -96,6 +96,7 @@ public sealed class ExplainCommandTests
             </html>
             """);
         var before = Snapshot(fixture.Root);
+        var output = new StringWriter();
 
         var exitCode = await new ExplainCommand().RunAsync(
             new[]
@@ -104,11 +105,14 @@ public sealed class ExplainCommandTests
                 "--config", fixture.ConfigPath,
                 "--page", "church.example/heuristic.html"
             },
-            new StringWriter(),
+            output,
             new StringWriter());
 
         Assert.Equal(0, exitCode);
         Assert.Equal(before, Snapshot(fixture.Root));
+        Assert.Contains("Disposition:", output.ToString());
+        Assert.Contains("Disposition reason:", output.ToString());
+        Assert.Contains("Processing state:", output.ToString());
     }
 
     [Fact]

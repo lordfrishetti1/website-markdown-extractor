@@ -1,3 +1,5 @@
+using WebsiteMarkdownExtractor.Discovery;
+
 namespace WebsiteMarkdownExtractor.Reporting;
 
 public sealed class DryRunPageState
@@ -33,6 +35,13 @@ public sealed class DryRunPageState
     public bool OutputQualityRequiresReview { get; init; }
     public IReadOnlyList<string> OutputQualityDiagnostics { get; init; } = Array.Empty<string>();
     public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
+    public ConfidenceModelResult ConfidenceModel { get; init; } =
+        ConfidenceModelFactory.Create(
+            null,
+            Discovery.ContentCandidateSelectionSource.None,
+            Discovery.PageDispositionDecisionKind.NeedsReview);
+    public string? DispositionReason { get; init; }
+    public string? ProcessingState { get; init; }
 }
 
 public sealed class DryRunState

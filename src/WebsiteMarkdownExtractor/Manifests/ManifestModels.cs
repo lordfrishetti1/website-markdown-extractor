@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 
+using WebsiteMarkdownExtractor.Reporting;
+
 namespace WebsiteMarkdownExtractor.Manifests;
 
 /// <summary>
@@ -111,6 +113,9 @@ public sealed class PerSiteManifestPageEntry
 
     /// <summary>Extraction confidence (0.0 to 1.0).</summary>
     public double? ExtractionConfidence { get; set; }
+
+    /// <summary>Additive confidence-model details. Legacy ExtractionConfidence remains the candidate heuristic.</summary>
+    public Reporting.ConfidenceModelResult? ConfidenceModel { get; set; }
 
     /// <summary>SHA-256 hex fingerprint of source HTML.</summary>
     public string? SourceFingerprint { get; set; }

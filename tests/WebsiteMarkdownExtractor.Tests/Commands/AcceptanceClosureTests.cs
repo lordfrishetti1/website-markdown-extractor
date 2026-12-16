@@ -372,7 +372,7 @@ public sealed class AcceptanceClosureTests
                 """
                 <!doctype html>
                 <html><head><title>Baptism</title></head><body>
-                <main><article><h1>Baptism</h1><p>Synthetic article content for the church website.</p></article></main>
+                <main><article><h1>Baptism</h1><p>Synthetic article content for the church website. This substantial historical test passage explains the article subject in complete sentences and preserves enough meaningful context for normal extraction.</p></article></main>
                 </body></html>
                 """);
 
@@ -383,7 +383,7 @@ public sealed class AcceptanceClosureTests
                 """
                 <!doctype html>
                 <html><head><title>History</title></head><body>
-                <main><article><h1>History</h1><p>Synthetic article content for the independent website.</p></article></main>
+                <main><article><h1>History</h1><p>Synthetic article content for the independent website. This substantial historical test passage explains the article subject in complete sentences and preserves enough meaningful context for normal extraction.</p></article></main>
                 </body></html>
                 """);
         }

@@ -9,8 +9,6 @@ namespace WebsiteMarkdownExtractor.Discovery;
 public sealed class HtmlDocumentLoader
 {
     private const int MetadataPreludeLength = 1024;
-    private const int SeriousReplacementCharacterCount = 5;
-    private const double SeriousReplacementCharacterRatio = 0.01;
 
     private static readonly Regex CharsetParameterPattern = new(
         @"charset\s*=\s*[""']?\s*([^;\s""']+)",
@@ -25,15 +23,16 @@ public sealed class HtmlDocumentLoader
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(website);
 
-        var diagnostics = new List<HtmlDecodingDiagnostic>();
         if (!file.IsReadable)
         {
             var reason = file.FailureReason ?? "The HTML file was not readable during discovery.";
-            diagnostics.Add(new HtmlDecodingDiagnostic(
-                $"Could not load HTML file: {reason}",
-                IsError: true,
-                RequiresReview: true));
-            return Failure(file.SourceRelativePath, diagnostics, file.AbsolutePath);
+            return Failure(file.SourceRelativePath, new[]
+            {
+                new HtmlDecodingDiagnostic(
+                    $"Could not load HTML file: {reason}",
+                    IsError: true,
+                    RequiresReview: true)
+            }, file.AbsolutePath);
         }
 
         byte[] bytes;
@@ -44,8 +43,35 @@ public sealed class HtmlDocumentLoader
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or NotSupportedException)
         {
+            return Failure(file.SourceRelativePath, new[]
+            {
+                new HtmlDecodingDiagnostic(
+                    $"Could not read HTML file: {exception.Message}",
+                    IsError: true,
+                    RequiresReview: true)
+            }, file.AbsolutePath);
+        }
+
+        return await LoadBytesAsync(file, website, bytes, configuration, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<HtmlDocumentLoadResult> LoadBytesAsync(
+        DiscoveredHtmlFile file,
+        DiscoveredWebsite website,
+        byte[] bytes,
+        ExtractorConfiguration? configuration = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(website);
+        ArgumentNullException.ThrowIfNull(bytes);
+
+        var diagnostics = new List<HtmlDecodingDiagnostic>();
+        if (!file.IsReadable)
+        {
+            var reason = file.FailureReason ?? "The HTML file was not readable during discovery.";
             diagnostics.Add(new HtmlDecodingDiagnostic(
-                $"Could not read HTML file: {exception.Message}",
+                $"Could not load HTML file: {reason}",
                 IsError: true,
                 RequiresReview: true));
             return Failure(file.SourceRelativePath, diagnostics, file.AbsolutePath);
@@ -73,7 +99,7 @@ public sealed class HtmlDocumentLoader
                 diagnostics.Add(new HtmlDecodingDiagnostic(
                     $"HTML declares unsupported encoding '{declaredEncoding}'; configured fallbacks or parser detection will be used.",
                     IsError: false,
-                    RequiresReview: false));
+                    RequiresReview: true));
             }
         }
 
@@ -84,7 +110,6 @@ public sealed class HtmlDocumentLoader
             {
                 selectedEncoding = fallback.Value.Encoding;
                 source = fallback.Value.Source;
-                declaredEncoding = fallback.Value.Name;
                 usedFallback = true;
             }
         }
@@ -110,16 +135,12 @@ public sealed class HtmlDocumentLoader
 
             var text = document.Source.Text;
             var replacementCount = text.Count(character => character == '\uFFFD');
-            var replacementRatio = text.Length == 0 ? 0 : replacementCount / (double)text.Length;
             if (replacementCount > 0)
             {
-                var requiresReview = replacementCount >= SeriousReplacementCharacterCount ||
-                                     replacementCount >= 2 &&
-                                     replacementRatio >= SeriousReplacementCharacterRatio;
                 diagnostics.Add(new HtmlDecodingDiagnostic(
                     $"HTML decoding produced {replacementCount} replacement character(s) using {actualEncodingName}.",
                     IsError: false,
-                    RequiresReview: requiresReview));
+                    RequiresReview: true));
             }
 
             return new HtmlDocumentLoadResult(

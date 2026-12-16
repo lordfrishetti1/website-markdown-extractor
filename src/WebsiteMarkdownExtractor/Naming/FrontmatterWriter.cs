@@ -87,6 +87,21 @@ public static class FrontmatterWriter
             sb.Append("extraction_confidence: ").AppendLine(source.ExtractionConfidence.Value.ToString("F4"));
         }
 
+        if (!string.IsNullOrEmpty(source.ConfidenceModelVersion))
+        {
+            sb.Append("confidence_model_version: ").AppendLine(QuoteYamlString(source.ConfidenceModelVersion));
+        }
+
+        if (!string.IsNullOrEmpty(source.SelectionSource))
+        {
+            sb.Append("selection_source: ").AppendLine(QuoteYamlString(source.SelectionSource));
+        }
+
+        if (!string.IsNullOrEmpty(source.Disposition))
+        {
+            sb.Append("disposition: ").AppendLine(QuoteYamlString(source.Disposition));
+        }
+
         sb.AppendLine("---");
 
         return sb.ToString();

@@ -18,6 +18,35 @@ public sealed class ContentCandidateScoringServiceTests
     private readonly PageConfigurationResolver _resolver = new();
 
     [Fact]
+    public void MetadataPresenceDoesNotChangeCandidateSelectionConfidence()
+    {
+        var withMetadata = Parse(
+            "<html><head><title>Article title</title>" +
+            "<meta name=\"author\" content=\"John Example\">" +
+            "<meta name=\"article:published_time\" content=\"2024-03-14\">" +
+            "<meta property=\"og:type\" content=\"article\">" +
+            "</head><body><article><h1>Article title</h1>" +
+            "<p>" + LongProse + "</p><p>" + LongProse + "</p>" +
+            "</article></body></html>");
+        var withoutMetadata = Parse(
+            "<html><head><title>Article title</title></head><body>" +
+            "<article><h1>Article title</h1>" +
+            "<p>" + LongProse + "</p><p>" + LongProse + "</p>" +
+            "</article></body></html>");
+
+        var withResult = _scoring.Select(withMetadata, Resolve(withMetadata));
+        var withoutResult = _scoring.Select(withoutMetadata, Resolve(withoutMetadata));
+
+        var withCandidate = Assert.Single(withResult.SelectedCandidates);
+        var withoutCandidate = Assert.Single(withoutResult.SelectedCandidates);
+        Assert.Equal(withoutCandidate.Score, withCandidate.Score);
+        Assert.DoesNotContain(withCandidate.Evidence,
+            evidence => evidence.Name is "title-proximity" or
+                        "author-date-metadata" or
+                        "structured-article-metadata");
+    }
+
+    [Fact]
     public void AggregateSignalsSelectArticleAndRankFormsAndSidebarAsNoise()
     {
         var document = Parse($$"""
@@ -239,7 +268,9 @@ public sealed class ContentCandidateScoringServiceTests
         Assert.False(result.NeedsReview);
         Assert.Equal("BODY", Assert.Single(result.SelectedCandidates).Element.TagName);
         Assert.Contains(result.SelectedCandidates[0].PositiveEvidenceCategories, category =>
-            category == "document-context");
+            category == "text-block-density");
+        Assert.DoesNotContain(result.SelectedCandidates[0].PositiveEvidenceCategories,
+            category => category == "document-context");
     }
 
     [Fact]

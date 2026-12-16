@@ -179,6 +179,11 @@ public sealed class ExtractCommand
                         page.Document!,
                         pageConfig);
                     var language = new LanguageDetectionService().Detect(page.Document!);
+                    var completeness = new ContentCompletenessService().Evaluate(
+                        page.Document!,
+                        candidates,
+                        boilerplate,
+                        configuration.Defaults.MinimumContentCharacters);
 
                     var titleText = title.Title ?? "document";
                     var sanitized = new FilenameSanitizer().SanitizeFilename(titleText);
@@ -198,7 +203,8 @@ public sealed class ExtractCommand
                         template,
                         boilerplate,
                         metadata,
-                        language);
+                        language,
+                        completeness);
                 }
 
                 var detector = new CollisionDetector();
@@ -330,6 +336,26 @@ public sealed class ExtractCommand
                         skipped.DetectedLanguage = planned.Language.PrimaryLanguage.ToString();
                         skipped.MetadataConfidence = MetadataConfidenceToDouble(planned.Metadata.Confidence);
                         skipped.LanguageConfidence = planned.Language.Confidence;
+                        skipped.ConfidenceModel = ConfidenceModelFactory.Create(
+                            planned.Candidates.Confidence,
+                            planned.Candidates.Source,
+                            disposition.Kind,
+                            MetadataConfidenceToDouble(planned.Metadata.Confidence),
+                            planned.Language.Confidence,
+                            outputValid: null,
+                            completeness: ConfidenceModelFactory.CreateCompleteness(planned.Completeness),
+                            dispositionReason: disposition.Reason,
+                            processingState: "processing-skipped");
+                        skipped.ConfidenceModel = ConfidenceModelFactory.Create(
+                            planned.Candidates.Confidence,
+                            planned.Candidates.Source,
+                            disposition.Kind,
+                            MetadataConfidenceToDouble(planned.Metadata.Confidence),
+                            planned.Language.Confidence,
+                            outputValid: null,
+                            completeness: ConfidenceModelFactory.CreateCompleteness(planned.Completeness),
+                            dispositionReason: disposition.Reason,
+                            processingState: "processing-rejected");
                         siteEntries.Add(skipped);
                         reportEntries.Add(ReportEntry(skipped));
                         continue;
@@ -384,6 +410,16 @@ public sealed class ExtractCommand
                         review.DetectedLanguage = planned.Language.PrimaryLanguage.ToString();
                         review.MetadataConfidence = MetadataConfidenceToDouble(planned.Metadata.Confidence);
                         review.LanguageConfidence = planned.Language.Confidence;
+                        review.ConfidenceModel = ConfidenceModelFactory.Create(
+                            planned.Candidates.Confidence,
+                            planned.Candidates.Source,
+                            disposition.Kind,
+                            MetadataConfidenceToDouble(planned.Metadata.Confidence),
+                            planned.Language.Confidence,
+                            outputValid: null,
+                            completeness: ConfidenceModelFactory.CreateCompleteness(planned.Completeness),
+                            dispositionReason: disposition.Reason,
+                            processingState: "processing-review");
                         siteEntries.Add(review);
                         reportEntries.Add(ReportEntry(review));
                         continue;
@@ -455,7 +491,10 @@ public sealed class ExtractCommand
                                 .Select(candidate => candidate.MatchedSelector)
                                 .FirstOrDefault(selector => !string.IsNullOrWhiteSpace(selector)),
                             TemplateId = planned.Template?.TemplateId,
-                            ExtractionConfidence = planned.Candidates.Confidence
+                            ExtractionConfidence = planned.Candidates.Confidence,
+                            ConfidenceModelVersion = ConfidenceModelFactory.ModelVersion,
+                            SelectionSource = planned.Candidates.Source.ToString(),
+                            Disposition = disposition.Kind.ToString()
                         };
                         var content = FrontmatterWriter.GenerateFrontmatter(
                             provenance,
@@ -487,6 +526,16 @@ public sealed class ExtractCommand
                                 .Select(diagnostic =>
                                     $"{(diagnostic.IsError ? "error" : "review")}:{diagnostic.Category}/{diagnostic.Signal}: {diagnostic.Description}")
                                 .ToArray();
+                            failed.ConfidenceModel = ConfidenceModelFactory.Create(
+                                planned.Candidates.Confidence,
+                                planned.Candidates.Source,
+                                disposition.Kind,
+                                MetadataConfidenceToDouble(planned.Metadata.Confidence),
+                                planned.Language.Confidence,
+                                outputValid: false,
+                                completeness: ConfidenceModelFactory.CreateCompleteness(planned.Completeness),
+                                dispositionReason: disposition.Reason,
+                                processingState: "processing-failed");
                             siteEntries.Add(failed);
                             reportEntries.Add(ReportEntry(failed));
                             continue;
@@ -511,6 +560,21 @@ public sealed class ExtractCommand
                         success.TemplateId = planned.Template?.TemplateId;
                         success.ContentSelector = provenance.ContentSelector;
                         success.ExtractionConfidence = planned.Candidates.Confidence;
+                        success.ConfidenceModel = ConfidenceModelFactory.Create(
+                            planned.Candidates.Confidence,
+                            planned.Candidates.Source,
+                            disposition.Kind,
+                            MetadataConfidenceToDouble(planned.Metadata.Confidence),
+                            planned.Language.Confidence,
+                            outputValid: true,
+                            completeness: ConfidenceModelFactory.CreateCompleteness(planned.Completeness),
+                            structure: ConfidenceModelFactory.CreateStructure(
+                                new StructuralFidelityService().Evaluate(
+                                    (IHtmlDocument)page.Document!,
+                                    markdown,
+                                    converted.TableConversions)),
+                            dispositionReason: disposition.Reason,
+                            processingState: "processing-complete");
                         success.CollisionGroupId = namingEntry.CollisionGroupId;
                         success.CollisionResolutionMethod =
                             namingEntry.ResolutionMethod?.ToString();
@@ -863,7 +927,8 @@ public sealed class ExtractCommand
         DiscoveredTemplate? Template,
         BoilerplateDetectionResult? Boilerplate,
         AuthorDateMetadataResult Metadata,
-        LanguageClassificationResult Language);
+        LanguageClassificationResult Language,
+        ContentCompletenessResult Completeness);
 
     private static async Task<IReadOnlyList<HtmlDocumentLoadResult>> LoadPagesAsync(
         WebsiteHtmlFileInventory inventory,
@@ -1201,7 +1266,26 @@ public sealed class ExtractCommand
             OutputQualityRequiresReview = entry.OutputQualityRequiresReview,
             OutputQualityDiagnostics = entry.OutputQualityDiagnostics,
             Warnings = entry.Warnings,
-            FailureDetails = entry.Warnings.FirstOrDefault()
+            FailureDetails = entry.Warnings.FirstOrDefault(),
+            ConfidenceModel = entry.ConfidenceModel ?? ConfidenceModelFactory.Create(
+                entry.ExtractionConfidence,
+                entry.ExtractionMethod is null
+                    ? ContentCandidateSelectionSource.None
+                    : entry.ExtractionMethod.Contains("generic", StringComparison.OrdinalIgnoreCase)
+                        ? ContentCandidateSelectionSource.GenericFallback
+                        : ContentCandidateSelectionSource.ConfiguredSelector,
+                entry.Status switch
+                {
+                    ProcessingStatus.RequiresReview => PageDispositionDecisionKind.NeedsReview,
+                    ProcessingStatus.Skipped => PageDispositionDecisionKind.Skipped,
+                    ProcessingStatus.Failed => PageDispositionDecisionKind.Rejected,
+                    _ => PageDispositionDecisionKind.Ready
+                },
+                entry.MetadataConfidence,
+                entry.LanguageConfidence,
+                entry.OutputQualityValid ? true : null),
+            DispositionReason = entry.ConfidenceModel?.DispositionReason,
+            ProcessingState = entry.ConfidenceModel?.ProcessingState
         };
     }
 

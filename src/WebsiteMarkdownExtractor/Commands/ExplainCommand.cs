@@ -181,6 +181,8 @@ public sealed class ExplainCommand
                 pageConfiguration);
             var language = new LanguageDetectionService().Detect(page.Document!);
             var assetEvidence = Array.Empty<string>();
+            string converterMarkdown = string.Empty;
+            IReadOnlyList<TableRetentionInfo> converterTables = Array.Empty<TableRetentionInfo>();
             var qualityDiagnostics = new List<string>();
             if (classification.RequiresReview)
             {
@@ -201,7 +203,7 @@ public sealed class ExplainCommand
             if (page.AbsoluteSourcePath is not null)
             {
                 var converter = new MarkdownConverter();
-                converter.Convert(
+                converterMarkdown = converter.Convert(
                     (IHtmlDocument)page.Document!,
                     new AssetResolutionContext
                     {
@@ -210,10 +212,49 @@ public sealed class ExplainCommand
                     },
                     configuration.Defaults.MissingImageAction,
                     configuration.Defaults.PreserveImages);
+                converterTables = converter.TableConversions;
                 assetEvidence = converter.AssetReferences
                     .Select(asset => $"{asset.Status}:{asset.OriginalReference}:{asset.ResolvedReference ?? "(none)"}")
                     .ToArray();
             }
+
+            var disposition = new PageDispositionDecisionService().Decide(
+                candidates ?? new ContentCandidateSelectionResult(
+                    Array.Empty<ScoredContentCandidate>(),
+                    Array.Empty<ScoredContentCandidate>(),
+                    ContentCandidateSelectionSource.None,
+                    0,
+                    true,
+                    Array.Empty<string>()),
+                classification,
+                language,
+                configuration.Defaults.LanguageFilter);
+            var confidenceModel = ConfidenceModelFactory.Create(
+                candidates?.Confidence,
+                candidates?.Source ?? ContentCandidateSelectionSource.None,
+                disposition.Kind,
+                MetadataConfidenceToDouble(metadata.Confidence),
+                language.Confidence,
+                outputValid: null,
+                completeness: ConfidenceModelFactory.CreateCompleteness(
+                    new ContentCompletenessService().Evaluate(
+                        page.Document!,
+                        candidates ?? new ContentCandidateSelectionResult(
+                            Array.Empty<ScoredContentCandidate>(),
+                            Array.Empty<ScoredContentCandidate>(),
+                            ContentCandidateSelectionSource.None,
+                            0,
+                            true,
+                            Array.Empty<string>()),
+                        boilerplate,
+                        configuration.Defaults.MinimumContentCharacters)),
+                structure: ConfidenceModelFactory.CreateStructure(
+                    new StructuralFidelityService().Evaluate(
+                        (IHtmlDocument)page.Document!,
+                        converterMarkdown,
+                        converterTables)),
+                dispositionReason: disposition.Reason,
+                processingState: "inspect-only");
 
             var titleText = title.Title ?? "document";
             var filename = _filenameSanitizer.SanitizeFilename(titleText);
@@ -310,7 +351,10 @@ public sealed class ExplainCommand
                     : namingEntry.ResolutionMethod?.ToString() ??
                       (namingEntry.CollisionGroupId is null ? "clean-title" : "collision"),
                 RerunState = rerunDecision.ReportCode,
-                Warnings = BuildWarnings(page, candidates, classification, title)
+                Warnings = BuildWarnings(page, candidates, classification, title),
+                ConfidenceModel = confidenceModel,
+                DispositionReason = disposition.Reason,
+                ProcessingState = "inspect-only"
             };
 
             WriteExplanation(standardOutput, explanation);
@@ -478,6 +522,14 @@ public sealed class ExplainCommand
         return "medium";
     }
 
+    private static double MetadataConfidenceToDouble(MetadataConfidenceCategory confidence) =>
+        confidence switch
+        {
+            MetadataConfidenceCategory.High => 0.90,
+            MetadataConfidenceCategory.Medium => 0.65,
+            _ => 0.35
+        };
+
     private static IReadOnlyList<string> BuildWarnings(
         HtmlDocumentLoadResult page,
         ContentCandidateSelectionResult? candidates,
@@ -494,6 +546,11 @@ public sealed class ExplainCommand
             warnings.Add("Title detection requires review.");
         if (candidates?.NeedsReview == true)
             warnings.Add("Content candidate selection requires review.");
+        if (candidates?.Source == ContentCandidateSelectionSource.GenericFallback &&
+            !candidates.NeedsReview &&
+            classification.Kind == PageClassificationKind.Content &&
+            !classification.IsRejected)
+            warnings.Add("Generic fallback is ready because independent content evidence selected a candidate and no decisive error signal was found.");
         return warnings.Distinct(StringComparer.Ordinal).ToArray();
     }
 
@@ -548,6 +605,19 @@ public sealed class ExplainCommand
         foreach (var evidence in explanation.ErrorPageEvidence)
             output.WriteLine($"  - {evidence}");
         output.WriteLine($"Extraction confidence: {explanation.ExtractionConfidence}");
+        output.WriteLine($"Confidence model: {explanation.ConfidenceModel.ModelVersion}");
+        output.WriteLine($"Selection source: {explanation.ConfidenceModel.SelectionSource}");
+        output.WriteLine($"Selection confidence status: {explanation.ConfidenceModel.Selection.Status}");
+        output.WriteLine($"Completeness status: {explanation.ConfidenceModel.Completeness.Status}");
+        output.WriteLine($"Completeness retention: {explanation.ConfidenceModel.Completeness.Confidence?.ToString("P0") ?? "(not-measured)"}");
+        foreach (var evidence in explanation.ConfidenceModel.Completeness.Evidence)
+            output.WriteLine($"  - completeness:{evidence}");
+        output.WriteLine($"Structural fidelity status: {explanation.ConfidenceModel.Structure.Status}");
+        foreach (var evidence in explanation.ConfidenceModel.Structure.Evidence)
+            output.WriteLine($"  - structure:{evidence}");
+        output.WriteLine($"Disposition: {explanation.ConfidenceModel.Disposition}");
+        output.WriteLine($"Disposition reason: {explanation.DispositionReason ?? "(none)"}");
+        output.WriteLine($"Processing state: {explanation.ProcessingState ?? "(unknown)"}");
         output.WriteLine($"Proposed output filename: {explanation.ProposedOutputFilename}");
         output.WriteLine($"Collision resolution: {explanation.CollisionResolution}");
         output.WriteLine($"Rerun state: {explanation.RerunState}");

@@ -16,6 +16,7 @@ public static class Program
             Console.WriteLine("  extract --source <path> --output <path> --config <path>");
             Console.WriteLine("  explain --source <path> --config <path> --page <path>");
             Console.WriteLine("  validate-config --config <path>");
+            Console.WriteLine("  review [--manifest <path>] [--config <path>] [--reviews <path>] [--port <port>]");
             return 0;
         }
 
@@ -60,6 +61,14 @@ public static class Program
         if (args.Length > 0 && string.Equals(args[0], "validate-config", StringComparison.OrdinalIgnoreCase))
         {
             return new ValidateConfigCommand().Run(args[1..], Console.Out, Console.Error);
+        }
+
+        if (args.Length > 0 && string.Equals(args[0], "review", StringComparison.OrdinalIgnoreCase))
+        {
+            return new Review.ReviewCommand().RunAsync(
+                args[1..],
+                Console.Out,
+                Console.Error).GetAwaiter().GetResult();
         }
 
         if (args.Length > 0)

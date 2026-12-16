@@ -1,3 +1,5 @@
+using WebsiteMarkdownExtractor.Discovery;
+
 namespace WebsiteMarkdownExtractor.Reporting;
 
 public sealed class PageReportEntry
@@ -38,6 +40,13 @@ public sealed class PageReportEntry
     public string? OutputModificationStatus { get; init; }
     public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
     public string? FailureDetails { get; init; }
+    public ConfidenceModelResult ConfidenceModel { get; init; } =
+        ConfidenceModelFactory.Create(
+            null,
+            Discovery.ContentCandidateSelectionSource.None,
+            Discovery.PageDispositionDecisionKind.NeedsReview);
+    public string? DispositionReason { get; init; }
+    public string? ProcessingState { get; init; }
 }
 
 public sealed class ConversionReport

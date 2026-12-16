@@ -1,3 +1,5 @@
+using WebsiteMarkdownExtractor.Discovery;
+
 namespace WebsiteMarkdownExtractor.Reporting;
 
 public sealed class PageExplanation
@@ -34,6 +36,13 @@ public sealed class PageExplanation
     public string? CollisionResolution { get; init; }
     public string? RerunState { get; init; }
     public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
+    public ConfidenceModelResult ConfidenceModel { get; init; } =
+        ConfidenceModelFactory.Create(
+            null,
+            Discovery.ContentCandidateSelectionSource.None,
+            Discovery.PageDispositionDecisionKind.NeedsReview);
+    public string? DispositionReason { get; init; }
+    public string? ProcessingState { get; init; }
 }
 
 public sealed record CandidateExplanation(

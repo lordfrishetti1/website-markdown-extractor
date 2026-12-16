@@ -266,7 +266,6 @@ public sealed class ContentCandidateScoringService
                 table.QuerySelectorAll("th, td").Count(cell => HtmlTextUtilities.GetVisibleText(cell).Length > 0) >= 3);
         var tokens = GetIdentityTokens(element);
         var templateFeatures = GetMatchingTemplateFeatures(element, discoveredTemplate);
-        var titleProximity = IsNearConfiguredTitle(element, document, configuration.Profile.TitleSelectors.Value);
 
         void Add(string name, string description, double impact, string? category = null)
         {
@@ -471,21 +470,6 @@ public sealed class ContentCandidateScoringService
             Add("configured-exclusion", "Candidate is inside an explicitly excluded region.", -25);
         }
 
-        if (titleProximity)
-        {
-            Add("title-proximity", "Candidate contains a configured title selector or an H1.", 5, "document-context");
-        }
-
-        if (HasAuthorOrDateMetadata(element))
-        {
-            Add("author-date-metadata", "Candidate contains author or publication-date metadata.", 4, "document-context");
-        }
-
-        if (IsStructuredArticleCandidate(document, element))
-        {
-            Add("structured-article-metadata", "Page contains structured article metadata associated with this candidate.", 4, "document-context");
-        }
-
         if (templateFeatures.Length > 0)
         {
             Add(
@@ -614,54 +598,12 @@ public sealed class ContentCandidateScoringService
             .ToArray();
     }
 
-    private static bool IsNearConfiguredTitle(
-        IElement candidate,
-        IDocument document,
-        IReadOnlyList<string> titleSelectors)
-    {
-        if (candidate.QuerySelector("h1") is not null)
-        {
-            return true;
-        }
-
-        foreach (var selector in titleSelectors)
-        {
-            if (document.QuerySelectorAll(selector).Any(candidate.Contains))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool HasAuthorOrDateMetadata(IElement candidate) =>
-        candidate.QuerySelector(
-            "[rel~='author'], [itemprop='author'], [itemprop='datePublished'], time[datetime], .author, .date, .published") is not null;
-
     private static bool HasSearchControls(IElement element) =>
         element.QuerySelector("[role='search']") is not null ||
         element.QuerySelectorAll("input").Any(input =>
             string.Equals(input.GetAttribute("type"), "search", StringComparison.OrdinalIgnoreCase) ||
             (input.GetAttribute("name") ?? string.Empty).Contains("search", StringComparison.OrdinalIgnoreCase) ||
             (input.GetAttribute("placeholder") ?? string.Empty).Contains("search", StringComparison.OrdinalIgnoreCase));
-
-    private static bool IsStructuredArticleCandidate(IDocument document, IElement candidate)
-    {
-        if (candidate.TagName is not ("MAIN" or "ARTICLE") &&
-            !GetRoleTokens(candidate).Contains("main", StringComparer.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        if (document.QuerySelector("meta[property='og:type'][content='article'], [itemtype*='Article']") is not null)
-        {
-            return true;
-        }
-
-        return document.QuerySelectorAll("script[type='application/ld+json']")
-            .Any(script => script.TextContent.Contains("Article", StringComparison.OrdinalIgnoreCase));
-    }
 
     private static bool IsInsideConfiguredExclusion(IElement element, IReadOnlySet<IElement> exclusions)
     {

@@ -40,6 +40,10 @@ public class ProvenanceSource
 
     /// <summary>Extraction confidence (0.0 to 1.0), if measured.</summary>
     public double? ExtractionConfidence { get; set; }
+
+    public string? ConfidenceModelVersion { get; set; }
+    public string? SelectionSource { get; set; }
+    public string? Disposition { get; set; }
 }
 
 /// <summary>
