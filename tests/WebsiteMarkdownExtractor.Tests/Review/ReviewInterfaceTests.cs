@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
 using WebsiteMarkdownExtractor.Review;
 
 namespace WebsiteMarkdownExtractor.Tests.Review;
@@ -143,6 +144,71 @@ public sealed class ReviewInterfaceTests
             Assert.Equal("text/javascript", scriptResponse.Content.Headers.ContentType?.MediaType);
             Assert.Contains("initForm();", script, StringComparison.Ordinal);
             Assert.Contains("loadState();", script, StringComparison.Ordinal);
+        }
+        finally
+        {
+            server.Stop();
+            Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ServerSavesAndRestoresHumanReviewJudgments()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "wme-review-roundtrip-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        var port = GetAvailablePort();
+        var row = Row(@"L:\archive\synthetic.html", "c");
+        var manifest = new ReviewManifest
+        {
+            ManifestVersion = "confidence-calibration-v1",
+            SamplingSeed = "test",
+            TargetRows = 1,
+            TuningRows = 1,
+            Rows = new List<ReviewManifestRow> { row }
+        };
+        var reviewDirectory = Path.Combine(temp, "reviews");
+        var server = new ReviewHttpServer(
+            manifest,
+            new ReviewStorage(reviewDirectory),
+            new ReviewPreviewService(),
+            new string('b', 64),
+            "1.1");
+
+        try
+        {
+            await server.StartAsync(port, CancellationToken.None);
+            using var client = new HttpClient();
+            var id = ReviewStorage.StableId(row);
+            var judgment = new ReviewRecord
+            {
+                StableSampleId = id,
+                ContentSelection = "Pass",
+                ContentCompleteness = "Pass",
+                BoilerplateRemoval = "Pass",
+                StructuralFidelity = "Pass",
+                TableImageFidelity = "Not Applicable",
+                MetadataAccuracy = "Not Applicable",
+                PageClassification = "Content",
+                ExtractorClassificationCorrect = true,
+                OverallVerdict = "Acceptable",
+                ReviewNotes = "Synthetic round-trip regression."
+            };
+
+            using var response = await client.PostAsync(
+                $"http://127.0.0.1:{port}/api/reviews/{id}",
+                new StringContent(
+                    JsonSerializer.Serialize(judgment),
+                    Encoding.UTF8,
+                    "application/json"));
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var reopenedStorage = new ReviewStorage(reviewDirectory);
+            var restored = Assert.IsType<ReviewRecord>(reopenedStorage.Get(id));
+            Assert.Equal("Acceptable", restored.OverallVerdict);
+            Assert.Equal("Pass", restored.ContentCompleteness);
+            Assert.Equal("Synthetic round-trip regression.", restored.ReviewNotes);
+            Assert.Equal(row.SourcePath, restored.SourcePath);
         }
         finally
         {

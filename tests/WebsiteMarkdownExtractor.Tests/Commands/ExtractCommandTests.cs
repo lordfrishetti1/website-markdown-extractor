@@ -1,4 +1,8 @@
 using WebsiteMarkdownExtractor.Commands;
+using WebsiteMarkdownExtractor.Configuration;
+using WebsiteMarkdownExtractor.Discovery;
+using WebsiteMarkdownExtractor.Review;
+using WebsiteMarkdownExtractor.Safety;
 
 namespace WebsiteMarkdownExtractor.Tests.Commands;
 
@@ -47,6 +51,150 @@ public sealed class ExtractCommandTests
         Assert.True(page.GetProperty("confidence").GetDouble() > 0);
         Assert.False(string.IsNullOrWhiteSpace(
             page.GetProperty("content_selector_or_method").GetString()));
+    }
+
+    [Fact]
+    public async Task LongDocumentContentIsPreservedAndPreviewConversionMatchesExtraction()
+    {
+        using var fixture = new ExtractFixture();
+        var sourcePath = Path.Combine(fixture.SourceRoot, "church.example", "baptism.html");
+        File.WriteAllText(
+            sourcePath,
+            """
+            <!doctype html>
+            <html><head><title>Long article</title></head><body>
+              <header><nav><a href="/home">Home</a><a href="/about">About</a></nav></header>
+              <aside class="sidebar"><p>Sidebar promotion and unrelated navigation.</p></aside>
+              <main><article id="story" onclick="alert('blocked')">
+                <script src="https://remote.example.test/blocked.js"></script>
+                <h1>Long article</h1>
+                <p>Beginning passage: The account opens with a complete paragraph that establishes the setting and preserves its original wording.</p>
+                <p>Case boundary: <strong>FAITH</strong><span>The</span> adjacent words must remain distinct.</p>
+                <p>Quotation: “A meaningful quotation remains in its original place,” followed by a citation (Author 12–14).</p>
+                <h2>Repeated outline</h2>
+                <ol><li>First point with supporting detail.</li><li>Second point with nested structure:
+                  <ul><li>Nested detail one.</li><li>Nested detail two.</li></ul>
+                </li></ol>
+                <ul>
+                  <p>Historical outline content without list-item tags.</p>
+                  <p><i>Quoted evidence in a legacy list container remains meaningful text.</i></p>
+                  <ul><p>Nested legacy outline text is preserved at its original level.</p></ul>
+                </ul>
+                <p>Middle passage: This paragraph includes a <a href="https://example.org/source">source link</a> and information that must not disappear during candidate selection.</p>
+                <blockquote><p>A longer cited passage is kept intact for comparison.</p></blockquote>
+                <p>Ending passage: The final paragraph completes the argument and carries important context through the end of the document.</p>
+              </article></main>
+              <footer>Copyright 2025. All rights reserved.</footer>
+            </body></html>
+            """);
+        File.WriteAllText(
+            Path.Combine(fixture.SourceRoot, "church.example", "navigation.html"),
+            """
+            <!doctype html><html><body><nav>
+              <a href="/one">One</a><a href="/two">Two</a>
+              <a href="/three">Three</a><a href="/four">Four</a>
+            </nav></body></html>
+            """);
+        var sourceBefore = Snapshot(fixture.SourceRoot);
+        var args = new[]
+        {
+            "--source", fixture.SourceRoot,
+            "--output", fixture.OutputRoot,
+            "--config", fixture.ConfigPath
+        };
+
+        Assert.Equal(0, await new ExtractCommand().RunAsync(args, new StringWriter(), new StringWriter()));
+        Assert.Equal(sourceBefore, Snapshot(fixture.SourceRoot));
+
+        var outputPath = Directory.EnumerateFiles(
+                Path.Combine(fixture.OutputRoot, "church.example"),
+                "*.md",
+                SearchOption.TopDirectoryOnly)
+            .Single();
+        var extractedDocument = File.ReadAllText(outputPath);
+        foreach (var preservedText in new[]
+                 {
+                     "Beginning passage",
+                     "original wording",
+                     "FAITH",
+                     "adjacent words must remain distinct",
+                     "Quotation",
+                     "Author 12",
+                     "Repeated outline",
+                     "Nested detail two",
+                     "Historical outline content",
+                     "Quoted evidence in a legacy list container",
+                     "Nested legacy outline text",
+                     "Middle passage",
+                     "source link",
+                     "longer cited passage",
+                     "Ending passage",
+                     "end of the document"
+                 })
+        {
+            Assert.Contains(preservedText, extractedDocument, StringComparison.OrdinalIgnoreCase);
+        }
+        Assert.DoesNotContain("Sidebar promotion", extractedDocument, StringComparison.Ordinal);
+        Assert.DoesNotContain("Copyright 2025", extractedDocument, StringComparison.Ordinal);
+
+        var configuration = new YamlConfigurationLoader().Load(fixture.ConfigPath);
+        var pathSafety = new PathSafetyValidator(fixture.SourceRoot, fixture.OutputRoot);
+        var websites = new WebsiteDiscoveryService().Discover(fixture.SourceRoot, configuration);
+        var inventory = Assert.Single(new HtmlFileDiscoveryService().Discover(websites, pathSafety).Websites);
+        var loader = new HtmlDocumentLoader();
+        var pages = new List<HtmlDocumentLoadResult>();
+        foreach (var file in inventory.HtmlFiles)
+        {
+            pages.Add(await loader.LoadAsync(file, inventory.Website, configuration));
+        }
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = Assert.Single(pages.Where(item =>
+            Path.GetFileName(item.SourceRelativePath) == "baptism.html"));
+        var reviewPreviewService = new ReviewPreviewService(configuration);
+        var preview = reviewPreviewService.GenerateFromExtractionContext(
+            page,
+            inventory,
+            pages,
+            templates,
+            configuration,
+            fixture.SourceRoot);
+        Assert.Equal("Ready", preview.Disposition);
+        Assert.True(preview.PreviewOnly);
+        Assert.True(preview.HasAcceptedExtractionPreview);
+        Assert.Contains("<h1>", preview.RenderedMarkdownHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script", preview.RenderedMarkdownHtml, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("https://remote.example.test/blocked.js", preview.RawHtml, StringComparison.Ordinal);
+        Assert.DoesNotContain("<script", preview.SourceHtml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("onclick", preview.SourceHtml, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(preview.Markdown, preview.RawMarkdown);
+        Assert.NotEqual(preview.RawMarkdown, preview.RenderedMarkdownHtml);
+        Assert.Contains(preview.DiagnosticItems, item =>
+            item.StartsWith("Content completeness:", StringComparison.Ordinal));
+        Assert.EndsWith(preview.Markdown, extractedDocument.TrimEnd(), StringComparison.Ordinal);
+        Assert.Contains(preview.LossLedger, item =>
+            item.StartsWith("selected-region-visible-characters:", StringComparison.Ordinal));
+        Assert.Contains(preview.LossLedger, item =>
+            item.StartsWith("candidate-selection:", StringComparison.Ordinal));
+        var converterLoss = Assert.Single(preview.LossLedger.Where(item =>
+            item.StartsWith("converter-omitted-word-count:", StringComparison.Ordinal)));
+        Assert.Equal("converter-omitted-word-count:0", converterLoss);
+        Assert.Contains(preview.LossLedger, item =>
+            item.StartsWith("candidate-selection-omitted-words:", StringComparison.Ordinal) &&
+            item.Contains("sidebar", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("Sidebar promotion", page.Document?.Body?.TextContent);
+
+        var navigationPage = Assert.Single(pages.Where(item =>
+            Path.GetFileName(item.SourceRelativePath) == "navigation.html"));
+        var nonReadyPreview = reviewPreviewService.GenerateFromExtractionContext(
+            navigationPage,
+            inventory,
+            pages,
+            templates,
+            configuration,
+            fixture.SourceRoot);
+        Assert.NotEqual("Ready", nonReadyPreview.Disposition);
+        Assert.False(nonReadyPreview.HasAcceptedExtractionPreview);
+        Assert.Empty(nonReadyPreview.Markdown);
     }
 
     [Fact]

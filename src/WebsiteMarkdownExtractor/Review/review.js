@@ -98,12 +98,20 @@ function render(data) {
     const sampleNumber = index + 1;
     $("#meta").innerHTML = `<span><b>Sample</b> ${sampleNumber}/${items.length}</span>
         <span><b>Website</b> ${escapeHtml(row.website)}</span>
-        <span><b>Source</b> ${escapeHtml(row.source_path)}</span>
+        <span><b>Source path</b> ${escapeHtml(row.source_path)}</span>
         <span><b>Stratum</b> ${escapeHtml(row.stratum)}</span>
         <span><b>Split</b> ${escapeHtml(row.split)}</span>
-        <span><b>Status</b> ${escapeHtml(data.sourceStatus)}</span>
+        <span><b>Source identity</b> ${escapeHtml(data.preview.sourceStatus)}</span>
         <span><b>Confidence</b> ${row.existing_confidence ?? "heuristic/unavailable"}</span>
-        <span><b>Disposition</b> ${escapeHtml(row.existing_disposition)}</span>`;
+        <span><b>Extractor disposition</b> ${escapeHtml(data.preview.disposition || "Unavailable")}
+            ${escapeHtml(data.preview.dispositionReason || "")}</span>
+        <span><b>Preview</b> ${data.preview.previewOnly ? "Preview only" : "Unavailable"}
+            ${data.preview.hasAcceptedExtractionPreview ? "(Ready output)" : "(no accepted output)"}</span>
+        <span><b>Completeness</b> ${escapeHtml(data.preview.completenessStatus || "Unavailable")}
+            ${data.preview.previewRequiresReview ? "(review required)" : ""}</span>
+        <span><b>Saved human review</b> ${escapeHtml(
+            data.review?.overallVerdict || (data.review?.skipped ? "Skipped" : "Unreviewed")
+        )}</span>`;
     setView(previewMode);
     fill(data.review);
 }
@@ -116,18 +124,33 @@ function setView(mode) {
         $("#left").innerHTML = `<iframe sandbox="" srcdoc="${escapeAttribute(
             renderedDocument(current.preview.sourceHtml)
         )}"></iframe>`;
-        $("#right").innerHTML = `<pre>${escapeHtml(current.preview.markdown)}</pre>`;
+        $("#right").innerHTML = current.preview.hasAcceptedExtractionPreview
+            ? `<iframe sandbox="" title="Rendered Markdown" srcdoc="${escapeAttribute(
+                renderedMarkdownDocument(current.preview.renderedMarkdownHtml)
+            )}"></iframe>`
+            : `<pre>No accepted extraction preview: ${escapeHtml(
+                current.preview.dispositionReason || current.preview.disposition || "Disposition unavailable."
+            )}</pre>`;
     } else if (mode === "raw") {
         $("#left").innerHTML = `<pre>${escapeHtml(current.preview.rawHtml)}</pre>`;
         $("#right").innerHTML = `<pre>${escapeHtml(current.preview.rawMarkdown)}</pre>`;
     } else if (mode === "diagnostics") {
-        $("#left").innerHTML = `<pre>${escapeHtml(current.preview.diagnostics || "No diagnostics available.")}</pre>`;
-        $("#right").innerHTML = "<pre>No extraction failure preview fabricated.</pre>";
+        $("#left").innerHTML = `<pre>${escapeHtml((current.preview.diagnosticItems || []).join("\n") ||
+            current.preview.diagnostics || "No diagnostics available.")}</pre>`;
+        $("#right").innerHTML = `<pre>${escapeHtml((current.preview.lossLedger || []).join("\n") ||
+            "No conversion loss ledger available.")}</pre>`;
     } else {
         $("#left").innerHTML = `<pre>${escapeHtml(current.row.source_path)}</pre>`;
         $("#right").innerHTML = `<pre>Fingerprint: ${escapeHtml(current.row.source_hash)}
 Status: ${escapeHtml(current.preview.sourceStatus)}</pre>`;
     }
+}
+
+function renderedMarkdownDocument(html) {
+    return `<!doctype html><html><head><meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'none'; script-src 'none'; style-src 'unsafe-inline'">
+        <style>body{font:16px/1.55 Georgia,serif;margin:16px;color:#111}a{color:#0645ad}pre{white-space:pre-wrap}</style>
+        </head><body>${html}</body></html>`;
 }
 
 function renderedDocument(html) {

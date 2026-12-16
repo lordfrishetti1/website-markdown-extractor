@@ -177,7 +177,7 @@ public sealed class MarkdownConverter
             .ToArray();
         if (items.Length == 0)
         {
-            return string.Empty;
+            return ConvertChildren(element);
         }
 
         var sb = new StringBuilder("\n");
@@ -206,7 +206,7 @@ public sealed class MarkdownConverter
             .ToArray();
         if (items.Length == 0)
         {
-            return string.Empty;
+            return ConvertChildren(element);
         }
 
         var sb = new StringBuilder("\n");

@@ -105,6 +105,7 @@ public sealed class ExtractCommand
                          .ThenBy(item => item.Website.Name, StringComparer.Ordinal))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var extractionPipeline = new PageExtractionPipeline();
                 var loadedPages = await LoadPagesAsync(inventory, configuration, cancellationToken);
                 var templates = new TemplateDiscoveryService().Discover(inventory, loadedPages);
                 var existingManifest = ReadPerSiteManifest(pathSafety, inventory.Website);
@@ -124,67 +125,20 @@ public sealed class ExtractCommand
                     ?? new Dictionary<string, PerSiteManifestPageEntry>(StringComparer.OrdinalIgnoreCase);
 
                 var namingEntries = new List<PageNamingEntry>();
-                var plannedPages = new Dictionary<string, PlannedPage>(StringComparer.OrdinalIgnoreCase);
+                var plannedPages = new Dictionary<string, PageExtractionAnalysis>(StringComparer.OrdinalIgnoreCase);
 
                 foreach (var page in loadedPages
                              .Where(page => page.Document is not null && page.IsSuccessful)
                              .OrderBy(page => page.SourceRelativePath, StringComparer.OrdinalIgnoreCase)
                              .ThenBy(page => page.SourceRelativePath, StringComparer.Ordinal))
                 {
-                    var template = templates.Templates.FirstOrDefault(item =>
-                        item.PagePaths.Contains(
-                            page.SourceRelativePath,
-                            OperatingSystem.IsWindows()
-                                ? StringComparer.OrdinalIgnoreCase
-                                : StringComparer.Ordinal));
-                    var pageConfig = new PageConfigurationResolver().Resolve(
-                        configuration,
-                        new PageMatchContext
-                        {
-                            WebsiteName = inventory.Website.Name,
-                            SourceDirectory = inventory.Website.SourceDirectory,
-                            RelativeSourcePath = page.SourceRelativePath,
-                            TemplateId = template?.TemplateId,
-                            Document = page.Document
-                        });
-                    var candidates = new ContentCandidateScoringService()
-                        .Select(page.Document!, pageConfig, template);
-                    var classification = new ErrorPageClassifier().Classify(
-                        page.SourceRelativePath,
-                        page.Document,
-                        configuration,
-                        candidates,
-                        page.Diagnostics
-                            .Select(diagnostic => new HtmlDecodingDiagnostic(
-                                diagnostic.Message,
-                                diagnostic.IsError,
-                                diagnostic.RequiresReview))
-                            .ToArray(),
-                        template);
-                    var title = new PageTitleDetectionService().Detect(
-                        templates,
-                        loadedPages,
+                    var planned = extractionPipeline.Analyze(
                         page,
-                        classification,
-                        candidates,
-                        pageConfig);
-                    var boilerplate = new BoilerplateDetectionService().Detect(
-                        templates,
+                        inventory,
                         loadedPages,
-                        page,
-                        classification,
-                        candidates,
-                        pageConfig);
-                    var metadata = new MetadataExtractionService().Extract(
-                        page.Document!,
-                        pageConfig);
-                    var language = new LanguageDetectionService().Detect(page.Document!);
-                    var completeness = new ContentCompletenessService().Evaluate(
-                        page.Document!,
-                        candidates,
-                        boilerplate,
-                        configuration.Defaults.MinimumContentCharacters);
-
+                        templates,
+                        configuration);
+                    var title = planned.Title;
                     var titleText = title.Title ?? "document";
                     var sanitized = new FilenameSanitizer().SanitizeFilename(titleText);
                     namingEntries.Add(new PageNamingEntry
@@ -195,16 +149,7 @@ public sealed class ExtractCommand
                         SanitizedBaseName = Path.GetFileNameWithoutExtension(sanitized),
                         MeaningfulPathComponents = MeaningfulComponents(page.SourceRelativePath)
                     });
-                    plannedPages[page.SourceRelativePath] = new PlannedPage(
-                        pageConfig,
-                        candidates,
-                        classification,
-                        title,
-                        template,
-                        boilerplate,
-                        metadata,
-                        language,
-                        completeness);
+                    plannedPages[page.SourceRelativePath] = planned;
                 }
 
                 var detector = new CollisionDetector();
@@ -307,11 +252,7 @@ public sealed class ExtractCommand
                         continue;
                     }
 
-                    var disposition = new PageDispositionDecisionService().Decide(
-                        planned.Candidates,
-                        planned.Classification,
-                        planned.Language,
-                        configuration.Defaults.LanguageFilter);
+                    var disposition = planned.Disposition;
 
                     if (disposition.Kind == PageDispositionDecisionKind.Rejected)
                     {
@@ -461,7 +402,7 @@ public sealed class ExtractCommand
 
                     try
                     {
-                        var converted = ConvertToMarkdown(
+                        var converted = extractionPipeline.Convert(
                             page,
                             planned,
                             pathSafety.SourceRoot,
@@ -919,17 +860,6 @@ public sealed class ExtractCommand
             _ => 0.35
         };
 
-    private sealed record PlannedPage(
-        PageConfigurationResolution PageConfiguration,
-        ContentCandidateSelectionResult Candidates,
-        ErrorPageClassificationResult Classification,
-        PageTitleDetectionResult Title,
-        DiscoveredTemplate? Template,
-        BoilerplateDetectionResult? Boilerplate,
-        AuthorDateMetadataResult Metadata,
-        LanguageClassificationResult Language,
-        ContentCompletenessResult Completeness);
-
     private static async Task<IReadOnlyList<HtmlDocumentLoadResult>> LoadPagesAsync(
         WebsiteHtmlFileInventory inventory,
         ExtractorConfiguration configuration,
@@ -1085,84 +1015,6 @@ public sealed class ExtractCommand
         return textLength == 0
             ? 0
             : Math.Min(1, linkTextLength / (double)textLength);
-    }
-
-    private static (
-        string Markdown,
-        HtmlSanitizationResult Sanitization,
-        IReadOnlyList<TableRetentionInfo> TableConversions,
-        IReadOnlyList<AssetReferenceEvidence> AssetReferences) ConvertToMarkdown(
-        HtmlDocumentLoadResult page,
-        PlannedPage planned,
-        string sourceRoot,
-        bool preserveImages,
-        string missingImageAction)
-    {
-        if (page.Document is IHtmlDocument sourceDocument &&
-            planned.Boilerplate is not null)
-        {
-            foreach (var element in planned.Boilerplate.ExcludedElements
-                         .Where(element => element.Parent is not null)
-                         .ToArray())
-            {
-                element.Parent?.RemoveChild(element);
-            }
-        }
-
-        IHtmlDocument document;
-        var selected = planned.Candidates.SelectedCandidates.FirstOrDefault();
-        if (selected is not null)
-        {
-            document = new HtmlParser().ParseDocument(
-                $"<!doctype html><html><body>{selected.Element.OuterHtml}</body></html>");
-        }
-        else
-        {
-            document = page.Document as IHtmlDocument
-                ?? new HtmlParser().ParseDocument(page.HtmlText ?? string.Empty);
-        }
-
-        foreach (var excluded in planned.PageConfiguration.Profile.ExcludeSelectors.Value)
-        {
-            foreach (var element in document.QuerySelectorAll(excluded).ToArray())
-                element.Parent?.RemoveChild(element);
-        }
-        if (planned.Boilerplate is not null)
-        {
-            foreach (var element in planned.Boilerplate.ExcludedElements
-                         .Where(element => element.Parent is not null)
-                         .ToArray())
-            {
-                element.Parent?.RemoveChild(element);
-            }
-        }
-
-        var sanitizer = new HtmlCleanupService();
-        var sanitization = sanitizer.Sanitize(document);
-        document = sanitization.Document;
-        var converter = new MarkdownConverter();
-        var assetContext = string.IsNullOrWhiteSpace(page.AbsoluteSourcePath)
-            ? null
-            : new AssetResolutionContext
-            {
-                SourceRoot = sourceRoot,
-                SourceHtmlPath = page.AbsoluteSourcePath
-            };
-        var markdown = converter.Convert(
-            document,
-            assetContext,
-            missingImageAction,
-            preserveImages).Trim();
-        if (string.IsNullOrWhiteSpace(markdown) &&
-            !string.IsNullOrWhiteSpace(planned.Title.Title))
-        {
-            markdown = $"# {planned.Title.Title}";
-        }
-        return (
-            markdown,
-            sanitization.Sanitization,
-            converter.TableConversions,
-            converter.AssetReferences);
     }
 
     private static PerSiteManifestPageEntry StatusEntry(

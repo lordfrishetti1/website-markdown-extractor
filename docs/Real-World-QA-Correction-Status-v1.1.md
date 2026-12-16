@@ -2,7 +2,7 @@
 
 **Workstream:** `REAL-WORLD-QA-CORRECTIONS`  
 **Plan:** [Real-World-QA-Correction-Plan-v1.1.md](./Real-World-QA-Correction-Plan-v1.1.md)  
-**Status:** WME-QA-01 is **COMPLETE**; WME-QA-02 through WME-QA-09 are **NOT STARTED**.
+**Status:** WME-QA-01 is **COMPLETE**; WME-QA-02 is **IN PROGRESS**; WME-QA-03 through WME-QA-09 are **NOT STARTED**.
 
 This document tracks the proposed QA-correction workstream only. It does not replace or modify the main v1.1 implementation status or the confidence-model status. Existing implementation milestones 32–44 and confidence-model milestones 45–49 remain **COMPLETE**. Confidence-model Milestone 50 remains **IN PROGRESS**; Milestone 51 remains **NOT STARTED/BLOCKED** pending Milestone 50's independent human-label and held-out metric gates.
 
@@ -13,7 +13,7 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 | ID | Title | Priority | Dependencies | QA samples | Status |
 |---|---|---|---|---|---|
 | WME-QA-01 | Establish correct decoding and preview encoding parity | P0 prerequisite | None | 1, 4, 64 | COMPLETE |
-| WME-QA-02 | Preserve complete content and make review preview faithful | P0 — highest severity | WME-QA-01 | 4, 5, 10, 12, 22, 30, 64 | NOT STARTED |
+| WME-QA-02 | Preserve complete content and make review preview faithful | P0 — highest severity | WME-QA-01 | 4, 5, 10, 12, 22, 30, 64 | IN PROGRESS |
 | WME-QA-03 | Enforce error rejection and preview-only classification | P0 safety gate | WME-QA-01, WME-QA-02 | 43, 46 | NOT STARTED |
 | WME-QA-04 | Separate article content, website furniture, and meaningful indexes | P1 | WME-QA-02, WME-QA-03 | 5, 7, 9, 10, 11, 12, 16, 22, 49 | NOT STARTED |
 | WME-QA-05 | Preserve meaningful tables and flatten only verified layout | P1 | WME-QA-02, WME-QA-04 | 5, 9, 30 | NOT STARTED |
@@ -40,10 +40,16 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 
 ### WME-QA-02 — Preserve complete content and make review preview faithful
 
-- **Status:** NOT STARTED
-- **Completion evidence:** None.
-- **Blockers:** None; WME-QA-01 is complete. This milestone remains unstarted and requires separate selection.
-- **Stop conditions:** Do not treat preview output as production output; do not allow preview code to write Markdown, manifests, or source files.
+- **Status:** IN PROGRESS
+- **Confirmed root cause:** Historical pages use nested `<UL>`/`<OL>` markup containing paragraphs and nested lists without direct `<LI>` children. The Markdown converter returned an empty string for such lists, silently discarding their content. The review preview also previously bypassed shared extraction decisions and presented an incomplete representation.
+- **Correction implemented:** Added a shared non-writing extraction pipeline for production extraction and review preview. It records source, candidate-selection, exclusion, sanitization, and converter retention evidence; clones the parsed DOM before conversion; and uses the existing page analysis, disposition, sanitization, table, and asset conversion paths. Lists without `<LI>` children now conservatively convert their child content instead of being dropped. Review rendering now separates raw Markdown from safe rendered Markdown, distinguishes source identity/disposition/preview/completeness/saved-review states, and keeps both preview frames sandboxed with `script-src 'none'`. The review app continues to use the restrictive same-origin `script-src 'self'` policy and a deferred `/review.js`; no inline or remote application script is enabled. Live previews now use a source-relative path and source root derived from the matched website directory.
+- **Synthetic regression coverage:** The long-document fixture checks beginning, middle, and ending paragraphs, citations, quotations, repeated and nested outline points, historical lists without `<LI>`, links, excluded footer/sidebar content, source immutability, extraction/preview parity, unsafe active content, and acronym-to-word boundaries in the retention ledger. A review-server API test saves a synthetic judgment and restores it from a reopened storage instance. Non-Ready pages are covered to ensure no accepted-document preview is returned.
+- **Release validation:** `dotnet build .\WebsiteMarkdownExtractor.sln -c Release --no-restore` succeeded with 7 existing warnings and 0 errors. `dotnet test .\WebsiteMarkdownExtractor.sln -c Release --no-restore` passed **607/607** tests. The warnings are in unchanged command/test files.
+- **Read-only real-world validation:** Sample 64 and three assigned supporting tuning samples (4, 5, and 10) were checked against the calibration manifest before and after preview; all four SHA-256 fingerprints matched. Sample 64 retained all 6,246 source-visible characters in the selected region and reports zero candidate-selection, sanitization, or converter word omissions; its 6,430-character preview contains the article sections through `Conclusion`. Sample 4 reports complete output and zero stage omissions after the case-boundary ledger correction. Sample 5 is retained as a safe HTML table and visibly includes its article and footer in the browser; its token ledger still reports small HTML/table-boundary deltas and needs more accurate normalization. Sample 10 reports `partial` completeness and requires review; 142 words are outside the selected candidate, so the preview does not imply completeness.
+- **Browser validation:** The actual browser loaded the initial tuning document, displayed source and rendered Markdown panes, and navigated forward through all four rows and back without saving labels. The app loaded only deferred same-origin `/review.js`; preview iframes had an empty sandbox attribute, `script-src 'none'`, and no script tags. The browser reported expected image blocks from `img-src 'none'`; no script-CSP violation occurred. Synthetic API round-trip coverage verifies judgments can be saved and restored without creating labels for archive samples.
+- **Blockers / remaining limitations:** `ReviewPreviewService.GenerateAsync` builds a one-page template context. The API can accept complete website/template context and parity is tested with that context, but the live review command does not yet discover peer pages, so its template-derived choices may differ from full-site extraction. Sample 5's raw-table token ledger is not yet a reliable exact-span comparison. Sample 10's partial-selection boundary is surfaced for human review but is not resolved in this milestone. These gaps prevent satisfying every acceptance criterion; do not mark COMPLETE.
+- **Safety:** No archived HTML, production Markdown, or production calibration manifest was modified; no production extraction or human label was performed. No confidence weights, thresholds, or page-disposition logic were changed.
+- **Stop conditions:** Preview remains preview-only and has no production writer path. Continue WME-QA-02 only to resolve its remaining parity/evidence gaps; do not start WME-QA-03 or confidence-model Milestone 51 here.
 
 ### WME-QA-03 — Enforce error rejection and preview-only classification
 
@@ -96,13 +102,13 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 
 ## Workstream-wide validation and safety state
 
-- WME-QA-01 changed only the decoding/review-preview implementation, its focused tests, and this status document.
-- Only the three assigned tuning HTML files were read; all source fingerprints matched the calibration manifest before and after preview. No archived HTML was modified.
+- WME-QA-01 changed only the decoding/review-preview implementation, its focused tests, and this status document. WME-QA-02 changes are limited to shared extraction/preview code, conversion, review rendering, focused tests, and this status document.
+- WME-QA-01's three assigned tuning samples and WME-QA-02's four assigned tuning samples matched their calibration-manifest fingerprints before and after preview. No archived HTML was modified.
 - No production Markdown or calibration manifest was modified.
 - No production extraction was performed.
 - No confidence weights, thresholds, or page-disposition logic were changed.
 - Decoding diagnostics now require review for unsupported charset declarations and replacement characters; no classifier thresholds or disposition rules were changed.
 - All 16 exact QA-path matches are in the manifest's tuning split; Sample 43's possible counterpart is also in the tuning split but must be identity-checked. Held-out samples remain isolated.
 - Read-only real-world validation and source-hash recording are required during implementation milestones; synthetic/minimized fixtures are required for permanent automated regressions.
-- **Next QA milestone:** WME-QA-02 — Preserve complete content and make review preview faithful. It has not been started.
+- **Next QA milestone:** WME-QA-03 — Enforce error rejection and preview-only classification. It remains **NOT STARTED** and is blocked on completion of WME-QA-02.
 
