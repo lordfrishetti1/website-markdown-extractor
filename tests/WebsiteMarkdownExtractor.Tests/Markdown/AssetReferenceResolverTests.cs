@@ -93,6 +93,77 @@ public sealed class AssetReferenceResolverTests
     }
 
     [Fact]
+    public void Resolve_IdentifiesRolloverImageGroupsInHistoricalNavigationTables()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "WME-AssetRollover-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        foreach (var name in new[]
+                 {
+                     "one.gif", "two.gif", "three.gif", "map.jpg",
+                     "gallery-one.gif", "gallery-two.gif", "gallery-three.gif",
+                     "single-photo.gif"
+                 })
+        {
+            File.WriteAllBytes(Path.Combine(root, name), new byte[] { 1 });
+        }
+
+        try
+        {
+            var document = Parse("""
+                <table>
+                  <tr>
+                    <td><a href="one.html" onmouseover="window.status='One';" onmouseout="window.status='';"><img src="one.gif" alt="One"></a></td>
+                    <td><a href="two.html" onmouseover="window.status='Two';" onmouseout="window.status='';"><img src="two.gif" alt="Two"></a></td>
+                    <td><a href="three.html" onmouseover="window.status='Three';" onmouseout="window.status='';"><img src="three.gif" alt="Three"></a></td>
+                  </tr>
+                </table>
+                <table>
+                  <tr>
+                    <td><a href="gallery-one.html"><img src="gallery-one.gif" alt="First photograph"></a></td>
+                    <td><a href="gallery-two.html"><img src="gallery-two.gif" alt="Second photograph"></a></td>
+                    <td><a href="gallery-three.html"><img src="gallery-three.gif" alt="Third photograph"></a></td>
+                  </tr>
+                </table>
+                <table>
+                  <tr><td><a href="single-photo.html" onmouseover="window.status='Photograph';" onmouseout="window.status='';"><img src="single-photo.gif" alt="Historical photograph"></a></td></tr>
+                </table>
+                <figure><a href="full-map.html"><img src="map.jpg" alt="Historic map"></a></figure>
+                """);
+
+            var evidence = new AssetReferenceResolver().Resolve(
+                document,
+                new AssetResolutionContext
+                {
+                    SourceRoot = root,
+                    SourceHtmlPath = Path.Combine(root, "article.html")
+                });
+
+            foreach (var name in new[] { "one.gif", "two.gif", "three.gif" })
+            {
+                var navigation = Assert.Single(evidence, item => item.OriginalReference == name);
+                Assert.True(navigation.IsNavigationLinked);
+                Assert.Contains("rollover status behavior", navigation.NavigationEvidence);
+            }
+
+            var content = Assert.Single(evidence, item => item.OriginalReference == "map.jpg");
+            Assert.False(content.IsNavigationLinked);
+            Assert.Equal("Historic map", content.AltText);
+
+            Assert.All(
+                evidence.Where(item => item.OriginalReference.StartsWith("gallery-", StringComparison.Ordinal)),
+                item => Assert.False(item.IsNavigationLinked));
+            var singleRollover = Assert.Single(
+                evidence,
+                item => item.OriginalReference == "single-photo.gif");
+            Assert.False(singleRollover.IsNavigationLinked);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Resolve_ReportsRemoteUnsafeAndMissingReferencesWithoutWritingFiles()
     {
         var root = Path.Combine(Path.GetTempPath(), "WME-AssetSafety-" + Guid.NewGuid().ToString("N"));

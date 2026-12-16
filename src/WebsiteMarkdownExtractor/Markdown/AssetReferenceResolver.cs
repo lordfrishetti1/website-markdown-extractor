@@ -290,13 +290,51 @@ public sealed class AssetReferenceResolver
             }
         }
 
-        if (IsImageOnlyLink(anchor) && IsLocalReference(linkTarget) &&
-            IsNavigationTarget(linkTarget))
+        if (IsImageOnlyLink(anchor) && IsLocalReference(linkTarget))
         {
-            return "image-only link to a navigation-like page target";
+            if (IsNavigationTarget(linkTarget))
+            {
+                return "image-only link to a navigation-like page target";
+            }
+
+            if (IsRolloverNavigationGroup(anchor))
+            {
+                return "image-only local links in a table navigation group with rollover status behavior";
+            }
         }
 
         return null;
+    }
+
+    private static bool IsRolloverNavigationGroup(IElement anchor)
+    {
+        if (!HasRolloverStatusBehavior(anchor) ||
+            anchor.Closest("table") is not { } table)
+        {
+            return false;
+        }
+
+        var distinctTargets = table.QuerySelectorAll("a[href]")
+            .Where(link =>
+                IsImageOnlyLink(link) &&
+                IsLocalReference(link.GetAttribute("href")) &&
+                HasRolloverStatusBehavior(link))
+            .Select(link => link.GetAttribute("href")?.Trim())
+            .Where(target => !string.IsNullOrWhiteSpace(target))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(3)
+            .Count();
+        return distinctTargets >= 3;
+    }
+
+    private static bool HasRolloverStatusBehavior(IElement anchor)
+    {
+        var mouseover = anchor.GetAttribute("onmouseover");
+        var mouseout = anchor.GetAttribute("onmouseout");
+        return !string.IsNullOrWhiteSpace(mouseover) &&
+               !string.IsNullOrWhiteSpace(mouseout) &&
+               mouseover.Contains("window.status", StringComparison.OrdinalIgnoreCase) &&
+               mouseout.Contains("window.status", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool ContainsNavigationIdentity(string identity)
