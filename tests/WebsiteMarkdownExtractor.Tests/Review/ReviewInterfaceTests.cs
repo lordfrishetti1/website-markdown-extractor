@@ -145,6 +145,8 @@ public sealed class ReviewInterfaceTests
             Assert.Contains("initForm();", script, StringComparison.Ordinal);
             Assert.Contains("loadState();", script, StringComparison.Ordinal);
             Assert.Contains("data.review?.overall_verdict ||", script, StringComparison.Ordinal);
+            Assert.Contains("data.preview.classificationKind", script, StringComparison.Ordinal);
+            Assert.Contains("data.preview.diagnosticOnly", script, StringComparison.Ordinal);
         }
         finally
         {

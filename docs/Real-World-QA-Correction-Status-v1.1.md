@@ -2,11 +2,11 @@
 
 **Workstream:** `REAL-WORLD-QA-CORRECTIONS`  
 **Plan:** [Real-World-QA-Correction-Plan-v1.1.md](./Real-World-QA-Correction-Plan-v1.1.md)  
-**Status:** WME-QA-01 and WME-QA-02 are **COMPLETE**; WME-QA-03 through WME-QA-09 are **NOT STARTED**.
+**Status:** WME-QA-01 through WME-QA-04 are **COMPLETE**; WME-QA-05 through WME-QA-09 are **NOT STARTED**.
 
 This document tracks the proposed QA-correction workstream only. It does not replace or modify the main v1.1 implementation status or the confidence-model status. Existing implementation milestones 32–44 and confidence-model milestones 45–49 remain **COMPLETE**. Confidence-model Milestone 50 remains **IN PROGRESS**; Milestone 51 remains **NOT STARTED/BLOCKED** pending Milestone 50's independent human-label and held-out metric gates.
 
-The supplied findings identify 17 reported sample numbers. Sixteen source paths match manifest rows exactly; Sample 43's `noeo_net/centerWindow/htm` path has a possible tuning-row counterpart, `noeo_net/centerWindow(.htm`, whose identity must be confirmed before inspection. Their review observations are not, by themselves, proof that structured calibration `ReviewRecord` labels have been saved or that calibration metrics are complete. Do not fabricate labels or expose these tuning findings as held-out results.
+The supplied findings identify 17 reported sample numbers. Sixteen source paths match manifest rows exactly; the reported Sample 43 path `noeo_net/centerWindow/htm` differs from the tuning-manifest row `noeo_net/centerWindow(.htm`, which the user confirmed is the intended source. The confirmed row's source fingerprint matches the manifest. Review observations are not, by themselves, proof that structured calibration `ReviewRecord` labels have been saved or that calibration metrics are complete. Do not fabricate labels or expose these tuning findings as held-out results.
 
 ## Milestone overview
 
@@ -14,8 +14,8 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 |---|---|---|---|---|---|
 | WME-QA-01 | Establish correct decoding and preview encoding parity | P0 prerequisite | None | 1, 4, 64 | COMPLETE |
 | WME-QA-02 | Preserve complete content and make review preview faithful | P0 — highest severity | WME-QA-01 | 4, 5, 10, 12, 22, 30, 64 | COMPLETE |
-| WME-QA-03 | Enforce error rejection and preview-only classification | P0 safety gate | WME-QA-01, WME-QA-02 | 43, 46 | NOT STARTED |
-| WME-QA-04 | Separate article content, website furniture, and meaningful indexes | P1 | WME-QA-02, WME-QA-03 | 5, 7, 9, 10, 11, 12, 16, 22, 49 | NOT STARTED |
+| WME-QA-03 | Enforce error rejection and preview-only classification | P0 safety gate | WME-QA-01, WME-QA-02 | 43, 46 | COMPLETE |
+| WME-QA-04 | Separate article content, website furniture, and meaningful indexes | P1 | WME-QA-02, WME-QA-03 | 5, 7, 9, 10, 11, 12, 16, 22, 49 | COMPLETE |
 | WME-QA-05 | Preserve meaningful tables and flatten only verified layout | P1 | WME-QA-02, WME-QA-04 | 5, 9, 30 | NOT STARTED |
 | WME-QA-06 | Resolve image purpose and missing-asset evidence | P1 | WME-QA-04; table interaction with WME-QA-05 | 5, 11, 16, 49 | NOT STARTED |
 | WME-QA-07 | Reconstruct historical headings, outlines, quotations, and Markdown | P1 | WME-QA-01, WME-QA-04, WME-QA-05 | 4, 7, 16, 22, 37, 49, 51 | NOT STARTED |
@@ -53,17 +53,28 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 
 ### WME-QA-03 — Enforce error rejection and preview-only classification
 
-- **Status:** NOT STARTED
-- **Completion evidence:** None.
-- **Blockers:** None; WME-QA-01 and WME-QA-02 are complete. WME-QA-03 remains NOT STARTED.
-- **Stop conditions:** Do not change disposition thresholds or weaken false-positive protection.
+- **Status:** COMPLETE
+- **Confirmed root cause:** The shared extraction pipeline already classifies pages and applies the shared disposition, but review previews did not expose the classification kind, classifier evidence, or an explicit diagnostic-only state. This made rejected and review-required pages ambiguous in the human review interface even when no accepted Markdown was available.
+- **Correction implemented:** `ReviewPreviewService` now exposes classification kind and whether the preview is diagnostic-only, and includes classifier evidence in the Diagnostics view. The review UI labels classification and disposition/reason, and distinguishes diagnostic-only results from Ready previews that are not written to production. No classifier threshold or disposition rule was changed.
+- **Synthetic regression coverage:** A synthetic extraction/preview regression covers an Apache server error, redirect-only page, uncertain page, and legitimate article discussing 404 errors. It verifies rejected/review pages produce no accepted Markdown, the classifier evidence is available in preview diagnostics, the legitimate article remains eligible, source bytes remain unchanged, and an unchanged rerun preserves existing output. Existing classifier tests cover IIS/Apache-style signatures. Review-interface tests verify the new script bindings.
+- **Release validation:** `dotnet build .\WebsiteMarkdownExtractor.sln -c Release --no-restore` succeeded with **5 warnings and 0 errors**; all five warnings are in untouched test files. The focused WME-QA-03 regression passed **1/1**. `dotnet test .\WebsiteMarkdownExtractor.sln -c Release --no-build` passed **609/609** tests.
+- **Read-only real-world validation:** Sample 43's reported path did not exist. The user confirmed the manifest tuning row `noeo_net/centerWindow(.htm` as the intended source; its SHA-256 `4c99fdf24f27fdbc081c27454908f4bbd5b3a13f9ddd5deaa79e25201916d53f` matches the calibration manifest. Read-only `explain` returned **Rejected** with error evidence for title, heading, body terminology, and a known server-error signature; it had no selected content region and reported inspect-only processing. Sample 46 exactly matches the tuning-manifest source `god-answers_org/Bible/EvangelismHandbook/ex_god_files/editdata.mso.htm`; its SHA-256 `99d48375fd2b5d481b71eeb992f880571061050258cdca2110e7480e1c47e7d3` matches the manifest. Read-only `explain` returned **Rejected** with independent title/heading, error-terminology, and server-signature evidence. The actual browser review preview for Sample 46 displayed `Classification ErrorPage`, `Disposition Rejected`, the reason, and `Diagnostic-only (no accepted output)`; Diagnostics showed the classifier evidence. No judgment was saved.
+- **Remaining limitations:** No archive-specific extractor configuration was available, so read-only `explain` used the checked-in example configuration. It loads the target site's inventory and template context; no source HTML was copied into model context. Browser validation was performed on Sample 46, while Sample 43's read-only `explain` outcome and synthetic preview regressions verify the second sample and shared UI contract.
+- **Safety:** No archive HTML, production Markdown, or calibration manifest was modified; no production extraction or human label was performed. No confidence weights, thresholds, or page-disposition logic were changed.
+- **Stop conditions:** Both assigned tuning samples have documented read-only rejected outcomes and matching manifest fingerprints. Synthetic regressions preserve legitimate error-related writing and verify rejected/review-required pages have no accepted Markdown; browser validation confirms the review interface labels the rejected real page diagnostically. WME-QA-03 acceptance criteria are satisfied. Stop here; do not start WME-QA-04 or confidence-model Milestone 51.
 
 ### WME-QA-04 — Separate article content, website furniture, and meaningful indexes
 
-- **Status:** NOT STARTED
-- **Completion evidence:** None.
-- **Blockers:** WME-QA-02 and WME-QA-03.
-- **Stop conditions:** Do not remove pages or links solely because link density is high or content repeats.
+- **Status:** COMPLETE
+- **Confirmed root cause:** Synthetic reproductions confirmed that recurring site-identity evidence could outweigh author/source/citation text inside a footer, while semantic furniture heuristics could automatically exclude a headed topical index or leave a repeated one-link home graphic review-required instead of removing corroborated furniture. The four selected archive samples did not independently reproduce automatic furniture exclusion: the checked-in example configuration did not match their website identities, so the existing conservative fallback withheld exclusions and surfaced review decisions.
+- **Correction implemented:** `BoilerplateDetectionService` now treats document-role text and headed high-link-density collections as protected/ambiguous evidence, withholding automatic exclusion when attribution, citation, or index content may be present. It recognizes a semantic one-link navigation container as furniture only when recurring template evidence corroborates it. No site-specific selectors, confidence weights, thresholds, or page-disposition logic were added or changed.
+- **Synthetic regression coverage:** Added exact decision and conversion assertions for recurring header/footer/sidebar versus repeated article prose, author attribution and citations adjacent to a footer, a topical index whose links remain in converted Markdown, a repeated home graphic with a single link, and article-specific source/reference links. The focused `BoilerplateDetectionServiceTests` run passed **16/16**.
+- **Files changed for this milestone:** `src/WebsiteMarkdownExtractor/Discovery/BoilerplateDetectionService.cs`, `tests/WebsiteMarkdownExtractor.Tests/Discovery/BoilerplateDetectionServiceTests.cs`, and this status document. Existing WME-QA-03 changes were preserved.
+- **Release validation:** `dotnet build .\WebsiteMarkdownExtractor.sln -c Release --no-restore` succeeded with **0 warnings and 0 errors**. `dotnet test .\WebsiteMarkdownExtractor.sln -c Release --no-restore --no-build` passed **613/613** tests, including the repository's existing dry-run/extract parity and safe-rerun regressions.
+- **Read-only real-world validation:** Samples 5 (`ds-churchofchrist_org/answer_world.html`), 7 (`gospelway_com/children-consistency.htm`), 12 (`jimmcguiggan_com/despised.htm`), and 16 (`gospelway_com/index6.htm`) were confirmed in the tuning manifest; all four SHA-256 fingerprints matched after validation. Read-only `explain` selected the expected body/content regions: Sample 5's centered table cell, Sample 7's body, Sample 12's `div#Layer2.maindiv`, and Sample 16's body. No automatic furniture exclusions were reported for these samples; ambiguous/high-link areas remained `NeedsReview`. Sample 16's informational index remained within the selected body, with its link-heavy descendants reviewable rather than removed. No archived content was extracted or written.
+- **Remaining limitations:** The assigned archive websites have no matching extractor configuration in the workspace, so these explain results validate the conservative unmatched-site behavior but do not independently exercise automatic recurring-furniture exclusion on a real archive site. The defect-specific automatic decisions are covered by synthetic recurring-template fixtures and the shared conversion pipeline. Sample 49 was not used in the four-sample validation set; the prior collection-root explain attempt did not resolve that page.
+- **Safety:** No archived HTML, production Markdown, or calibration manifest was modified; no production extraction was performed. No confidence weights, thresholds, or page-disposition logic were changed.
+- **Acceptance:** All WME-QA-04 acceptance criteria passed. Protected content and index links are preserved; furniture exclusion requires corroborating evidence; uncertain material remains reviewable. Stop here; do not begin WME-QA-05 or confidence-model Milestone 51.
 
 ### WME-QA-05 — Preserve meaningful tables and flatten only verified layout
 
@@ -108,7 +119,8 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 - No production extraction was performed.
 - No confidence weights, thresholds, or page-disposition logic were changed.
 - Decoding diagnostics now require review for unsupported charset declarations and replacement characters; no classifier thresholds or disposition rules were changed.
-- All 16 exact QA-path matches are in the manifest's tuning split; Sample 43's possible counterpart is also in the tuning split but must be identity-checked. Held-out samples remain isolated.
+- All 16 exact QA-path matches and the user-confirmed Sample 43 counterpart are in the manifest's tuning split. Held-out samples remain isolated.
 - Read-only real-world validation and source-hash recording are required during implementation milestones; synthetic/minimized fixtures are required for permanent automated regressions.
-- **Next QA milestone:** WME-QA-03 — Enforce error rejection and preview-only classification. It remains **NOT STARTED**; this session did not begin it.
+- **WME-QA-04 validation:** Four assigned tuning samples matched their calibration-manifest SHA-256 fingerprints after read-only explain validation. Focused boilerplate regressions passed **16/16**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **613/613**. No production outputs or source files were modified.
+- **Next QA milestone:** WME-QA-05 — Preserve meaningful tables and flatten only verified layout. It remains **NOT STARTED**; stop after completing WME-QA-04.
 

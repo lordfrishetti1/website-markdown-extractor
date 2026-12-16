@@ -210,6 +210,172 @@ public sealed class ExtractCommandTests
     }
 
     [Fact]
+    public async Task ErrorPagesAreRejectedAndReviewPreviewLabelsDiagnosticOnlyResults()
+    {
+        using var fixture = new ExtractFixture();
+        var site = Path.Combine(fixture.SourceRoot, "church.example");
+        var longProse = string.Join(
+            " ",
+            Enumerable.Repeat(
+                "This article explains how a 404 response differs from ordinary missing-page behavior and why server error pages must be distinguished from historical documents.",
+                8));
+        File.WriteAllText(
+            Path.Combine(site, "baptism.html"),
+            $$"""
+            <!doctype html><html><head><title>Baptism</title></head><body>
+              <main><article><h1>Baptism</h1><p>Synthetic article content with enough meaningful text for extraction. {{longProse}}</p></article></main>
+            </body></html>
+            """);
+        File.WriteAllText(
+            Path.Combine(site, "apache-error.html"),
+            """
+            <!doctype html><html><head><title>404 Not Found</title></head><body>
+              <main class="error-page"><h1>Not Found</h1>
+                <p>The requested URL was not found on this server.</p>
+                <address>Apache/2.4.1 Server</address>
+              </main>
+            </body></html>
+            """);
+        File.WriteAllText(
+            Path.Combine(site, "redirect.html"),
+            """
+            <!doctype html><html><head>
+              <meta http-equiv="refresh" content="0;url=/replacement">
+            </head><body></body></html>
+            """);
+        File.WriteAllText(
+            Path.Combine(site, "uncertain.html"),
+            """
+            <!doctype html><html><head><title>Notice</title></head><body>
+              <p>The requested record may be unavailable in this copy.</p>
+            </body></html>
+            """);
+        File.WriteAllText(
+            Path.Combine(site, "error-discussion.html"),
+            $$"""
+            <!doctype html><html><head><title>Understanding 404 Errors</title></head><body>
+              <main><article><h1>Understanding 404 Errors</h1><p>{{longProse}}</p></article></main>
+            </body></html>
+            """);
+        File.WriteAllText(
+            fixture.ConfigPath,
+            """
+            configVersion: 1
+            defaults:
+              outputMode: flat-per-site
+              minimumContentCharacters: 200
+              rerunPolicy: changed
+              modifiedOutputAction: review
+              missingSourceAction: preserve
+              lowConfidenceAction: review
+              preserveEstablishedNames: true
+              deleteMissingOutputs: false
+            profiles:
+              synthetic-article:
+                contentSelectors:
+                  - "main article"
+            websites:
+              - name: church.example
+                match:
+                  sourceDirectories:
+                    - church.example
+                profile: synthetic-article
+                output:
+                  directoryName: church.example
+            """);
+
+        var sourceBefore = Snapshot(fixture.SourceRoot);
+        var args = new[]
+        {
+            "--source", fixture.SourceRoot,
+            "--output", fixture.OutputRoot,
+            "--config", fixture.ConfigPath
+        };
+        Assert.Equal(0, await new ExtractCommand().RunAsync(args, new StringWriter(), new StringWriter()));
+        Assert.Equal(sourceBefore, Snapshot(fixture.SourceRoot));
+        var acceptedOutputDirectory = Path.Combine(fixture.OutputRoot, "church.example");
+        Dictionary<string, string> SnapshotAcceptedMarkdown() =>
+            Directory.EnumerateFiles(acceptedOutputDirectory, "*.md", SearchOption.TopDirectoryOnly)
+                .ToDictionary(
+                    path => Path.GetRelativePath(acceptedOutputDirectory, path),
+                    File.ReadAllText,
+                    StringComparer.Ordinal);
+        var acceptedMarkdownAfterFirstRun = SnapshotAcceptedMarkdown();
+        Assert.Equal(0, await new ExtractCommand().RunAsync(args, new StringWriter(), new StringWriter()));
+        Assert.Equal(acceptedMarkdownAfterFirstRun, SnapshotAcceptedMarkdown());
+        Assert.Equal(sourceBefore, Snapshot(fixture.SourceRoot));
+
+        var markdownFiles = Directory.EnumerateFiles(
+            acceptedOutputDirectory,
+            "*.md",
+            SearchOption.TopDirectoryOnly).ToArray();
+        Assert.Equal(2, markdownFiles.Length);
+        var extractedMarkdown = string.Join(
+            "\n",
+            markdownFiles.Select(File.ReadAllText));
+        Assert.Contains("Understanding 404 Errors", extractedMarkdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("The requested URL was not found on this server", extractedMarkdown, StringComparison.Ordinal);
+        Assert.DoesNotContain("The requested record may be unavailable", extractedMarkdown, StringComparison.Ordinal);
+
+        var configuration = new YamlConfigurationLoader().Load(fixture.ConfigPath);
+        var collection = new WebsiteDiscoveryService().Discover(fixture.SourceRoot, configuration);
+        var pathSafety = new PathSafetyValidator(fixture.SourceRoot, fixture.OutputRoot);
+        var inventory = Assert.Single(
+            new HtmlFileDiscoveryService().Discover(collection, pathSafety).Websites);
+        var loader = new HtmlDocumentLoader();
+        var pages = new List<HtmlDocumentLoadResult>();
+        foreach (var file in inventory.HtmlFiles)
+            pages.Add(await loader.LoadAsync(file, inventory.Website, configuration));
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var previewService = new ReviewPreviewService(configuration);
+
+        ReviewPreview PreviewFor(string fileName)
+        {
+            var page = Assert.Single(pages.Where(item =>
+                Path.GetFileName(item.SourceRelativePath).Equals(
+                    fileName,
+                    StringComparison.OrdinalIgnoreCase)));
+            return previewService.GenerateFromExtractionContext(
+                page,
+                inventory,
+                pages,
+                templates,
+                configuration,
+                fixture.SourceRoot);
+        }
+
+        var errorPreview = PreviewFor("apache-error.html");
+        Assert.Equal("ErrorPage", errorPreview.ClassificationKind);
+        Assert.Equal("Rejected", errorPreview.Disposition);
+        Assert.True(errorPreview.DiagnosticOnly);
+        Assert.False(errorPreview.HasAcceptedExtractionPreview);
+        Assert.Empty(errorPreview.Markdown);
+        Assert.Contains(errorPreview.DiagnosticItems, item =>
+            item.Contains("known-server-error-signature", StringComparison.Ordinal));
+
+        var redirectPreview = PreviewFor("redirect.html");
+        Assert.Equal("RedirectOnly", redirectPreview.ClassificationKind);
+        Assert.Equal("Rejected", redirectPreview.Disposition);
+        Assert.True(redirectPreview.DiagnosticOnly);
+        Assert.False(redirectPreview.HasAcceptedExtractionPreview);
+        Assert.Empty(redirectPreview.Markdown);
+
+        var uncertainPreview = PreviewFor("uncertain.html");
+        Assert.Equal("Unknown", uncertainPreview.ClassificationKind);
+        Assert.Equal("NeedsReview", uncertainPreview.Disposition);
+        Assert.True(uncertainPreview.DiagnosticOnly);
+        Assert.False(uncertainPreview.HasAcceptedExtractionPreview);
+        Assert.Empty(uncertainPreview.Markdown);
+
+        var articlePreview = PreviewFor("error-discussion.html");
+        Assert.Equal("Content", articlePreview.ClassificationKind);
+        Assert.NotEqual("Rejected", articlePreview.Disposition);
+        Assert.False(articlePreview.DiagnosticOnly);
+        Assert.True(articlePreview.HasAcceptedExtractionPreview);
+        Assert.Contains("404 response", articlePreview.Markdown, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ExtractSecondRunIsUnchangedAndDoesNotRewriteOwnedOutput()
     {
         using var fixture = new ExtractFixture();

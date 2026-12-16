@@ -103,10 +103,14 @@ function render(data) {
         <span><b>Split</b> ${escapeHtml(row.split)}</span>
         <span><b>Source identity</b> ${escapeHtml(data.preview.sourceStatus)}</span>
         <span><b>Confidence</b> ${row.existing_confidence ?? "heuristic/unavailable"}</span>
-        <span><b>Extractor disposition</b> ${escapeHtml(data.preview.disposition || "Unavailable")}
+        <span><b>Classification</b> ${escapeHtml(data.preview.classificationKind || "Unavailable")}</span>
+        <span><b>Disposition</b> ${escapeHtml(data.preview.disposition || "Unavailable")}
             ${escapeHtml(data.preview.dispositionReason || "")}</span>
-        <span><b>Preview</b> ${data.preview.previewOnly ? "Preview only" : "Unavailable"}
-            ${data.preview.hasAcceptedExtractionPreview ? "(Ready output)" : "(no accepted output)"}</span>
+        <span><b>Preview mode</b> ${data.preview.previewOnly
+            ? data.preview.diagnosticOnly
+                ? "Diagnostic-only (no accepted output)"
+                : "Preview-only (Ready; not written to production)"
+            : "Unavailable"}</span>
         <span><b>Completeness</b> ${escapeHtml(data.preview.completenessStatus || "Unavailable")}
             ${data.preview.previewRequiresReview ? "(review required)" : ""}</span>
         <span><b>Saved human review</b> ${escapeHtml(

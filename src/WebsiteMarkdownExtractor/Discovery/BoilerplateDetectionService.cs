@@ -393,6 +393,7 @@ public sealed class BoilerplateDetectionService
         var roleFurniture = roleTokens.Any(FurnitureRoles.Contains);
         var semanticFurniture = tag is "nav" or "header" or "footer" or "aside" or "form" ||
                                 roleFurniture;
+        var linkCount = element.QuerySelectorAll("a").Length;
         var linkTextLength = element.QuerySelectorAll("a")
             .Sum(anchor => HtmlTextUtilities.GetVisibleText(anchor).Length);
         var linkDensity = visibleText.Length == 0
@@ -422,6 +423,14 @@ public sealed class BoilerplateDetectionService
             HtmlTextUtilities.NormalizeWhitespace(node.TextContent).Length > 0);
         var hasControls = element.QuerySelector("form, input, button, select, textarea") is not null ||
                           tag == "form";
+        var hasSingleLinkNavigation =
+            (tag == "nav" || roleTokens.Contains("navigation", StringComparer.OrdinalIgnoreCase)) &&
+            linkCount == 1;
+        var hasIndexLikeLinkCollection = hasHeading &&
+                                         highLinkDensity &&
+                                         linkCount >= 3 &&
+                                         !hasControls &&
+                                         !hasInterfaceText;
         var substantialProse = visibleText.Length >= minimumContentLength &&
                                linkDensity <= maximumLinkDensity &&
                                (hasParagraphOrQuote || hasHeading || hasDocumentRoleText);
@@ -453,7 +462,9 @@ public sealed class BoilerplateDetectionService
             repeatedStructure,
             repeatedText,
             isContentTag,
-            isPotentialCandidate);
+            isPotentialCandidate,
+            hasSingleLinkNavigation,
+            hasIndexLikeLinkCollection);
     }
 
     private static IReadOnlyList<IElement> GetConfiguredExcludeElements(
@@ -567,6 +578,16 @@ public sealed class BoilerplateDetectionService
             Add("interface-controls", "The element contains form controls.");
         }
 
+        if (snapshot.HasSingleLinkNavigation)
+        {
+            Add("single-link-navigation", "The element is a semantic navigation container with exactly one link.");
+        }
+
+        if (snapshot.HasIndexLikeLinkCollection)
+        {
+            Add("index-like-link-collection", "The headed, link-heavy element may be a meaningful index; automatic exclusion is withheld.");
+        }
+
         if (snapshot.SubstantialProse)
         {
             Add("substantial-prose", "The element contains substantial low-link-density document-like text.");
@@ -620,9 +641,17 @@ public sealed class BoilerplateDetectionService
                 : (BoilerplateDisposition.Preserve, BoilerplateConfidenceCategory.Medium);
         }
 
+        if (snapshot.HasDocumentRoleText || snapshot.HasIndexLikeLinkCollection)
+        {
+            return possibleFurniture
+                ? (BoilerplateDisposition.NeedsReview, BoilerplateConfidenceCategory.Low)
+                : (BoilerplateDisposition.Preserve, BoilerplateConfidenceCategory.High);
+        }
+
         var recurringFurniture =
             (snapshot.RepeatedStructure || snapshot.RepeatedText) &&
             (snapshot.IdentityFurniture ||
+             snapshot.HasSingleLinkNavigation ||
              snapshot.SemanticFurniture &&
              (snapshot.HighLinkDensity ||
               snapshot.HasInterfaceText ||
@@ -772,5 +801,7 @@ public sealed class BoilerplateDetectionService
         bool RepeatedStructure,
         bool RepeatedText,
         bool IsContentTag,
-        bool IsPotentialCandidate);
+        bool IsPotentialCandidate,
+        bool HasSingleLinkNavigation,
+        bool HasIndexLikeLinkCollection);
 }

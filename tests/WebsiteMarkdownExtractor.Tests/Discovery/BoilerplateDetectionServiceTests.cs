@@ -19,8 +19,8 @@ public sealed class BoilerplateDetectionServiceTests
     public async Task ExcludesRecurringNavigationAndFooterButPreservesRepeatedArticleText()
     {
         using var fixture = new BoilerplateFixture();
-        fixture.WriteSource("church.org/one.html", ArticlePage("First", LongProse));
-        fixture.WriteSource("church.org/two.html", ArticlePage("Second", LongProse));
+        fixture.WriteSource("church.org/one.html", ArticlePage("First", LongProse, includeSidebar: true));
+        fixture.WriteSource("church.org/two.html", ArticlePage("Second", LongProse, includeSidebar: true));
         var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
         var templates = new TemplateDiscoveryService().Discover(inventory, pages);
         var page = pages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
@@ -36,6 +36,7 @@ public sealed class BoilerplateDetectionServiceTests
         Assert.Equal(2, result.PeerPageCount);
         Assert.Contains(result.ExcludedElements, element => element.ClassList.Contains("site-header"));
         Assert.Contains(result.ExcludedElements, element => element.ClassList.Contains("site-footer"));
+        Assert.Contains(result.ExcludedElements, element => element.ClassList.Contains("site-sidebar"));
         var repeatedArticleParagraph = Assert.Single(result.Decisions.Where(decision =>
             decision.Element.TagName.Equals("P", StringComparison.OrdinalIgnoreCase) &&
             decision.Element.TextContent.Trim() == LongProse));
@@ -307,6 +308,118 @@ public sealed class BoilerplateDetectionServiceTests
             element.TagName.Equals("FOOTER", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public async Task RepeatedFooterWithAuthorAndCitationIsNotAutomaticallyExcluded()
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/one.html", PageWithAttributedFooter("First"));
+        fixture.WriteSource("church.org/two.html", PageWithAttributedFooter("Second"));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
+        var selection = SelectContent(page.Document!);
+
+        var result = _detector.Detect(
+            templates,
+            pages,
+            page,
+            Classify(page, selection),
+            selection);
+
+        var footer = Assert.Single(result.Decisions.Where(decision =>
+            decision.Element.TagName.Equals("FOOTER", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(BoilerplateDisposition.NeedsReview, footer.Disposition);
+        Assert.Contains(footer.Evidence, item => item.Signal == "document-role-text");
+        Assert.Contains(footer.Evidence, item => item.Signal == "repeated-template-structure");
+        Assert.DoesNotContain(result.ExcludedElements, element =>
+            element.TagName.Equals("FOOTER", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task PreservesLinkHeavyTopicalIndexAndItsLinksForReview()
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/index-one.html", TopicalIndexPage("First"));
+        fixture.WriteSource("church.org/index-two.html", TopicalIndexPage("Second"));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("index-one.html", StringComparison.Ordinal));
+        var configuration = new ExtractorConfiguration();
+        var pipeline = new PageExtractionPipeline();
+
+        var analysis = pipeline.Analyze(page, inventory, pages, templates, configuration);
+        var index = Assert.Single(analysis.Boilerplate.Decisions.Where(decision =>
+            decision.Element.ClassList.Contains("topic-index")));
+        var output = pipeline.Convert(
+            page,
+            analysis,
+            fixture.SourceRoot,
+            preserveImages: false,
+            missingImageAction: "preserve");
+
+        Assert.Equal(BoilerplateDisposition.NeedsReview, index.Disposition);
+        Assert.Contains(index.Evidence, item => item.Signal == "index-like-link-collection");
+        Assert.DoesNotContain(analysis.Boilerplate.ExcludedElements, element =>
+            element.ClassList.Contains("topic-index"));
+        Assert.Contains("Faith and spiritual formation", output.Markdown, StringComparison.Ordinal);
+        Assert.Contains("Historical people and places", output.Markdown, StringComparison.Ordinal);
+        Assert.Contains("Worship and assembly", output.Markdown, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ExcludesRepeatedSingleLinkHomeGraphicOnlyWithTemplateEvidence()
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/one.html", SingleLinkHomeGraphicPage("First"));
+        fixture.WriteSource("church.org/two.html", SingleLinkHomeGraphicPage("Second"));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
+        var selection = SelectContent(page.Document!);
+
+        var result = _detector.Detect(
+            templates,
+            pages,
+            page,
+            Classify(page, selection),
+            selection);
+
+        var navigation = Assert.Single(result.Decisions.Where(decision =>
+            decision.Element.TagName.Equals("NAV", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(BoilerplateDisposition.Exclude, navigation.Disposition);
+        Assert.Contains(navigation.Evidence, item => item.Signal == "single-link-navigation");
+        Assert.Contains(navigation.Evidence, item => item.Signal == "repeated-template-structure");
+    }
+
+    [Fact]
+    public async Task PreservesArticleSpecificReferenceLinks()
+    {
+        using var fixture = new BoilerplateFixture();
+        fixture.WriteSource("church.org/one.html", ArticleWithReferencesPage("First"));
+        fixture.WriteSource("church.org/two.html", ArticleWithReferencesPage("Second"));
+        var (inventory, pages) = await fixture.LoadSiteAsync("church.org");
+        var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+        var page = pages.Single(result => result.SourceRelativePath.EndsWith("one.html", StringComparison.Ordinal));
+        var configuration = new ExtractorConfiguration();
+        var pipeline = new PageExtractionPipeline();
+
+        var analysis = pipeline.Analyze(page, inventory, pages, templates, configuration);
+        var references = Assert.Single(analysis.Boilerplate.Decisions.Where(decision =>
+            decision.Element.ClassList.Contains("source-references")));
+        var output = pipeline.Convert(
+            page,
+            analysis,
+            fixture.SourceRoot,
+            preserveImages: false,
+            missingImageAction: "preserve");
+
+        Assert.NotEqual(BoilerplateDisposition.Exclude, references.Disposition);
+        Assert.Contains(references.Evidence, item => item.Signal == "document-role-text");
+        Assert.Contains("Original source record", output.Markdown, StringComparison.Ordinal);
+        Assert.Contains("Published citation", output.Markdown, StringComparison.Ordinal);
+        Assert.Contains("Historical reference", output.Markdown, StringComparison.Ordinal);
+    }
+
     private static ContentCandidateSelectionResult SelectContent(IDocument document)
     {
         var configuration = new ExtractorConfiguration();
@@ -357,7 +470,11 @@ public sealed class BoilerplateDetectionServiceTests
         });
     }
 
-    private static string ArticlePage(string title, string paragraph, bool includeCustomBlock = false) => $$"""
+    private static string ArticlePage(
+        string title,
+        string paragraph,
+        bool includeCustomBlock = false,
+        bool includeSidebar = false) => $$"""
         <!doctype html>
         <html>
           <body>
@@ -369,6 +486,7 @@ public sealed class BoilerplateDetectionServiceTests
                 <p>A second article paragraph provides further historical detail for readers.</p>
               </article>
               {{(includeCustomBlock ? "<div class=\"custom-exclude\">A specifically configured element.</div>" : string.Empty)}}
+              {{(includeSidebar ? "<aside class=\"site-sidebar\"><h2>Related articles</h2><nav><a href=\"/topic\">Topic links</a><a href=\"/archive\">Archive</a></nav></aside>" : string.Empty)}}
             </main>
             <footer class="site-footer"><span>© 2026 Example Archive.</span><a href="/contact">Contact the archive</a></footer>
           </body>
@@ -410,6 +528,77 @@ public sealed class BoilerplateDetectionServiceTests
           <body>
             <main><article><h1>{{title}}</h1><p>{{LongProse}}</p></article></main>
             <footer class="page-note">{{note}}</footer>
+          </body>
+        </html>
+        """;
+
+    private static string PageWithAttributedFooter(string title) => $$"""
+        <!doctype html>
+        <html>
+          <body>
+            <main><article><h1>{{title}}</h1><p>{{LongProse}}</p></article></main>
+            <footer class="site-footer">
+              <p>Author attribution: Prepared by the Greenfield Historical Society.</p>
+              <p>Source citation: Reprinted from the June 1920 collection.</p>
+              <nav class="footer-navigation">
+                <a href="/">Home</a><a href="/sermons">Sermons</a><a href="/about">About the archive</a>
+              </nav>
+            </footer>
+          </body>
+        </html>
+        """;
+
+    private static string TopicalIndexPage(string title) => $$"""
+        <!doctype html>
+        <html>
+          <body>
+            <main>
+              <h1>Topical Index</h1>
+              <p>This alphabetical index directs readers to historical subjects throughout the archive. Choose a topic to find the original documents and their sources.</p>
+              <p>The entries are organized for research and are part of the document, not site-wide navigation.</p>
+              <nav class="topic-index">
+                <h2>Browse subjects</h2>
+                <ul>
+                  <li><a href="/faith">Faith and spiritual formation</a></li>
+                  <li><a href="/history">Historical people and places</a></li>
+                  <li><a href="/worship">Worship and assembly</a></li>
+                  <li><a href="/scripture">Scripture and interpretation</a></li>
+                  <li><a href="/community">Community and service</a></li>
+                  <li><a href="/ethics">Ethics and daily life</a></li>
+                </ul>
+              </nav>
+              <p>Each subject points to a different document and preserves its own historical context.</p>
+              <p>{{title}} is a synthetic page variation for template recurrence testing.</p>
+            </main>
+          </body>
+        </html>
+        """;
+
+    private static string SingleLinkHomeGraphicPage(string title) => $$"""
+        <!doctype html>
+        <html>
+          <body>
+            <nav><a href="/"><img src="/images/home.gif" alt="Home"></a></nav>
+            <main><article><h1>{{title}}</h1><p>{{LongProse}}</p></article></main>
+          </body>
+        </html>
+        """;
+
+    private static string ArticleWithReferencesPage(string title) => $$"""
+        <!doctype html>
+        <html>
+          <body>
+            <main><article class="article-content">
+              <h1>{{title}}</h1>
+              <p>{{LongProse}}</p>
+              <p>This discussion preserves its references as part of the article and links each source directly.</p>
+              <h2>Sources and references</h2>
+              <ul class="source-references">
+                <li><a href="/source">Original source record</a></li>
+                <li><a href="/citation">Published citation</a></li>
+                <li><a href="/reference">Historical reference</a></li>
+              </ul>
+            </article></main>
           </body>
         </html>
         """;

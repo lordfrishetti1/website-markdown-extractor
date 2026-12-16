@@ -17,9 +17,11 @@ public sealed class ReviewPreview
     public string[] DiagnosticItems { get; init; } = Array.Empty<string>();
     public string[] LossLedger { get; init; } = Array.Empty<string>();
     public string? SourceStatus { get; init; }
+    public string? ClassificationKind { get; init; }
     public string? Disposition { get; init; }
     public string? DispositionReason { get; init; }
     public bool PreviewOnly { get; init; } = true;
+    public bool DiagnosticOnly { get; init; } = true;
     public bool HasAcceptedExtractionPreview { get; init; }
     public bool PreviewRequiresReview { get; init; }
     public string? CompletenessStatus { get; init; }
@@ -241,8 +243,12 @@ public sealed class ReviewPreviewService
             loadedPages,
             templates,
             configuration);
+        var classificationEvidence = analysis.Classification.Evidence
+            .Select(evidence =>
+                $"Classification evidence: {evidence.Category}/{evidence.Signal}: {evidence.Description}");
         var diagnostics = (encodingDiagnostics ?? CreateEncodingDiagnostics(loaded))
             .Concat(analysis.Diagnostics)
+            .Concat(classificationEvidence)
             .Concat(additionalDiagnostics ?? Array.Empty<string>())
             .Concat(new[]
             {
@@ -260,9 +266,11 @@ public sealed class ReviewPreviewService
                 Diagnostics = string.Join("\n", diagnostics),
                 DiagnosticItems = diagnostics,
                 SourceStatus = "Verified",
+                ClassificationKind = analysis.Classification.Kind.ToString(),
                 Disposition = analysis.Disposition.Kind.ToString(),
                 DispositionReason = analysis.Disposition.Reason,
                 PreviewOnly = true,
+                DiagnosticOnly = true,
                 HasAcceptedExtractionPreview = false,
                 PreviewRequiresReview = true,
                 CompletenessStatus = analysis.Completeness.Status,
@@ -316,9 +324,11 @@ public sealed class ReviewPreviewService
             DiagnosticItems = diagnostics,
             LossLedger = converted.LossLedger.ToArray(),
             SourceStatus = "Verified",
+            ClassificationKind = analysis.Classification.Kind.ToString(),
             Disposition = analysis.Disposition.Kind.ToString(),
             DispositionReason = analysis.Disposition.Reason,
             PreviewOnly = true,
+            DiagnosticOnly = false,
             HasAcceptedExtractionPreview = true,
             PreviewRequiresReview = analysis.Completeness.Status != "complete" ||
                                     contextRequiresReview ||
