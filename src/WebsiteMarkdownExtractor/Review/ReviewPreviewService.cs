@@ -3,6 +3,7 @@ using AngleSharp.Html.Dom;
 using WebsiteMarkdownExtractor.Configuration;
 using WebsiteMarkdownExtractor.Discovery;
 using WebsiteMarkdownExtractor.Html;
+using WebsiteMarkdownExtractor.Safety;
 
 namespace WebsiteMarkdownExtractor.Review;
 
@@ -80,14 +81,99 @@ public sealed class ReviewPreviewService
 
         var website = CreateWebsite(row.Website, _configuration);
         var sourceLocation = ResolveSourceLocation(fullPath, website);
-        var sourceRelativePath = sourceLocation.RelativeSourcePath;
-        var file = new DiscoveredHtmlFile(sourceRelativePath, fullPath, true, null);
-        var loaded = await _htmlLoader.LoadBytesAsync(
-            file,
-            website,
-            bytes,
-            _configuration,
-            cancellationToken).ConfigureAwait(false);
+        if (sourceLocation is null)
+        {
+            return new ReviewPreview
+            {
+                Diagnostics = "Verified source file does not belong to a configured website source directory.",
+                DiagnosticItems = new[]
+                {
+                    "Verified source file does not belong to a configured website source directory."
+                },
+                SourceStatus = "Verified",
+                PreviewOnly = true,
+                PreviewRequiresReview = true
+            };
+        }
+
+        var (sourceRoot, _) = sourceLocation.Value;
+        var collection = new CollectionDiscoveryResult(
+            sourceRoot,
+            new[] { website },
+            Array.Empty<WebsiteDiscoveryDiagnostic>());
+        var discovery = new HtmlFileDiscoveryService().Discover(collection);
+        var inventory = discovery.Websites.SingleOrDefault();
+        if (inventory is null || discovery.Diagnostics.Any(item => item.IsError))
+        {
+            var diagnostics = discovery.Diagnostics.Select(item => item.Message).ToArray();
+            return new ReviewPreview
+            {
+                Diagnostics = string.Join("\n", diagnostics),
+                DiagnosticItems = diagnostics,
+                SourceStatus = "Verified",
+                PreviewOnly = true,
+                PreviewRequiresReview = true
+            };
+        }
+
+        var file = inventory.HtmlFiles.FirstOrDefault(item =>
+            string.Equals(
+                Path.GetFullPath(item.AbsolutePath),
+                fullPath,
+                OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal));
+        if (file is null)
+        {
+            return new ReviewPreview
+            {
+                Diagnostics = "Verified source file was not found in its discovered website inventory.",
+                DiagnosticItems = new[]
+                {
+                    "Verified source file was not found in its discovered website inventory."
+                },
+                SourceStatus = "Verified",
+                PreviewOnly = true,
+                PreviewRequiresReview = true
+            };
+        }
+
+        var sourceRelativePath = file.SourceRelativePath;
+        var loadedPages = new List<HtmlDocumentLoadResult>(inventory.HtmlFiles.Count);
+        foreach (var websiteFile in inventory.HtmlFiles)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var loadedPage = string.Equals(
+                    Path.GetFullPath(websiteFile.AbsolutePath),
+                    fullPath,
+                    OperatingSystem.IsWindows()
+                        ? StringComparison.OrdinalIgnoreCase
+                        : StringComparison.Ordinal)
+                ? await _htmlLoader.LoadBytesAsync(
+                    websiteFile,
+                    website,
+                    bytes,
+                    _configuration,
+                    cancellationToken).ConfigureAwait(false)
+                : await _htmlLoader.LoadAsync(
+                    websiteFile,
+                    website,
+                    _configuration,
+                    cancellationToken).ConfigureAwait(false);
+            loadedPages.Add(loadedPage);
+        }
+
+        var loaded = loadedPages.FirstOrDefault(page =>
+            string.Equals(page.SourceRelativePath, sourceRelativePath,
+                OperatingSystem.IsWindows()
+                    ? StringComparison.OrdinalIgnoreCase
+                    : StringComparison.Ordinal));
+        if (loaded is null)
+        {
+            throw new InvalidOperationException(
+                "The verified source page was not loaded from its discovered website inventory.");
+        }
+
         var encodingDiagnostics = CreateEncodingDiagnostics(loaded);
         if (!loaded.IsSuccessful || loaded.Document is not IHtmlDocument)
         {
@@ -104,20 +190,25 @@ public sealed class ReviewPreviewService
             };
         }
 
-        var inventory = new WebsiteHtmlFileInventory(
-            website,
-            new[] { file },
-            Array.Empty<HtmlFileDiscoveryDiagnostic>());
-        var loadedPages = new[] { loaded };
         var templates = new TemplateDiscoveryService().Discover(inventory, loadedPages);
+        var templateDiagnostics = new[]
+            {
+                $"Website template context: {inventory.HtmlFiles.Count} discovered HTML page(s); " +
+                $"{templates.Templates.Count} recurring template(s)."
+            }
+            .Concat(templates.Diagnostics
+                .Select(item => $"{item.SourceRelativePath ?? "website"}: {item.Message}"))
+            .ToArray();
         return GenerateFromExtractionContext(
             loaded,
             inventory,
             loadedPages,
             templates,
             configuration: _configuration ?? new ExtractorConfiguration(),
-            sourceRoot: sourceLocation.SourceRoot,
-            encodingDiagnostics: encodingDiagnostics);
+            sourceRoot: sourceRoot,
+            encodingDiagnostics: encodingDiagnostics,
+            additionalDiagnostics: templateDiagnostics,
+            contextRequiresReview: templates.Diagnostics.Any(item => item.RequiresReview));
     }
 
     public ReviewPreview GenerateFromExtractionContext(
@@ -127,7 +218,9 @@ public sealed class ReviewPreviewService
         WebsiteTemplateDiscoveryResult templates,
         ExtractorConfiguration configuration,
         string sourceRoot,
-        IReadOnlyList<string>? encodingDiagnostics = null)
+        IReadOnlyList<string>? encodingDiagnostics = null,
+        IReadOnlyList<string>? additionalDiagnostics = null,
+        bool contextRequiresReview = false)
     {
         ArgumentNullException.ThrowIfNull(loaded);
         ArgumentNullException.ThrowIfNull(inventory);
@@ -150,6 +243,7 @@ public sealed class ReviewPreviewService
             configuration);
         var diagnostics = (encodingDiagnostics ?? CreateEncodingDiagnostics(loaded))
             .Concat(analysis.Diagnostics)
+            .Concat(additionalDiagnostics ?? Array.Empty<string>())
             .Concat(new[]
             {
                 $"Preview only: extraction writers are not available in the review preview.",
@@ -193,6 +287,21 @@ public sealed class ReviewPreviewService
                 $"Preserved fallback text: {converted.Sanitization.PreservedFallbackTextCount}"
             })
             .ToArray();
+        var sanitizationLossCount = GetLossCount(
+            converted.LossLedger,
+            "sanitization-omitted-word-count:");
+        var converterLossCount = GetLossCount(
+            converted.LossLedger,
+            "converter-omitted-word-count:");
+        var conversionLossRequiresReview = sanitizationLossCount > 0 || converterLossCount > 0;
+        if (conversionLossRequiresReview)
+        {
+            diagnostics = diagnostics
+                .Append(
+                    $"Retention ledger found {sanitizationLossCount} word occurrence(s) missing after sanitization and " +
+                    $"{converterLossCount} after conversion; manual review is required.")
+                .ToArray();
+        }
 
         return new ReviewPreview
         {
@@ -209,7 +318,10 @@ public sealed class ReviewPreviewService
             DispositionReason = analysis.Disposition.Reason,
             PreviewOnly = true,
             HasAcceptedExtractionPreview = true,
-            PreviewRequiresReview = analysis.Completeness.Status != "complete",
+            PreviewRequiresReview = analysis.Completeness.Status != "complete" ||
+                                    contextRequiresReview ||
+                                    loaded.RequiresReview ||
+                                    conversionLossRequiresReview,
             CompletenessStatus = analysis.Completeness.Status,
             EncodingEvidence = loaded.EncodingEvidence,
             ReplacementCharacterCount = loaded.ReplacementCharacterCount,
@@ -235,6 +347,19 @@ public sealed class ReviewPreviewService
 
         diagnostics.AddRange(loaded.Diagnostics.Select(diagnostic => diagnostic.Message));
         return diagnostics;
+    }
+
+    private static int GetLossCount(IEnumerable<string> lossLedger, string prefix)
+    {
+        var entry = lossLedger.FirstOrDefault(item =>
+            item.StartsWith(prefix, StringComparison.Ordinal))
+            ?? throw new InvalidOperationException($"Required retention ledger entry '{prefix}' is missing.");
+        if (!int.TryParse(entry[prefix.Length..], out var count))
+        {
+            throw new InvalidOperationException($"Retention ledger entry '{prefix}' is invalid.");
+        }
+
+        return count;
     }
 
     private static DiscoveredWebsite CreateWebsite(
@@ -269,26 +394,34 @@ public sealed class ReviewPreviewService
             Array.Empty<WebsiteDiscoveryEvidence>());
     }
 
-    private static (string SourceRoot, string RelativeSourcePath) ResolveSourceLocation(
+    private static (string SourceRoot, string RelativeSourcePath)? ResolveSourceLocation(
         string fullPath,
         DiscoveredWebsite website)
     {
         var sourceDirectories = website.SourceDirectories
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var directory = new DirectoryInfo(Path.GetDirectoryName(fullPath)!);
-        while (directory.Parent is not null)
+            .Select(path => path.Replace('/', Path.DirectorySeparatorChar)
+                .Trim(Path.DirectorySeparatorChar))
+            .Where(path => path.Length > 0)
+            .ToArray();
+        for (var directory = new DirectoryInfo(Path.GetDirectoryName(fullPath)!);
+             directory is not null;
+             directory = directory.Parent)
         {
-            if (sourceDirectories.Contains(directory.Name))
+            var relativePath = Path.GetRelativePath(directory.FullName, fullPath);
+            foreach (var sourceDirectory in sourceDirectories)
             {
-                var sourceRoot = directory.Parent.FullName;
-                return (sourceRoot, Path.GetRelativePath(sourceRoot, fullPath));
+                if (relativePath.StartsWith(
+                        sourceDirectory + Path.DirectorySeparatorChar,
+                        OperatingSystem.IsWindows()
+                            ? StringComparison.OrdinalIgnoreCase
+                            : StringComparison.Ordinal))
+                {
+                    return (directory.FullName, relativePath);
+                }
             }
-
-            directory = directory.Parent;
         }
 
-        var fallbackRoot = Path.GetDirectoryName(fullPath)!;
-        return (fallbackRoot, Path.GetFileName(fullPath));
+        return null;
     }
 
     public static bool IsApprovedArchivePath(string sourcePath)

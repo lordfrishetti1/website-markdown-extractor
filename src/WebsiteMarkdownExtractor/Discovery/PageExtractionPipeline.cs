@@ -286,7 +286,8 @@ public sealed class PageExtractionPipeline
         var selectedWords = GetWordCounts(selectedText);
         var preSanitizationWords = GetWordCounts(beforeSanitizationText);
         var sanitizedWords = GetWordCounts(sanitizedText);
-        var markdownWords = GetWordCounts(markdown);
+        var markdownDocument = new HtmlParser().ParseDocument(markdown);
+        var markdownWords = GetWordCounts(HtmlTextUtilities.GetVisibleText(markdownDocument.Body));
         var lossLedger = excludedItems.Concat(new[]
         {
             $"decoded-source-visible-characters:{sourceBodyText.Length}",

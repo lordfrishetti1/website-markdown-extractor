@@ -80,6 +80,8 @@ public sealed class ExtractCommandTests
                   <p><i>Quoted evidence in a legacy list container remains meaningful text.</i></p>
                   <ul><p>Nested legacy outline text is preserved at its original level.</p></ul>
                 </ul>
+                <table><tbody><tr><td rowspan="2">ANSWER</td><td>First complex table entry with meaningful content.</td></tr>
+                  <tr><td>Second complex table entry remains visible in retained HTML.</td></tr></tbody></table>
                 <p>Middle passage: This paragraph includes a <a href="https://example.org/source">source link</a> and information that must not disappear during candidate selection.</p>
                 <blockquote><p>A longer cited passage is kept intact for comparison.</p></blockquote>
                 <p>Ending passage: The final paragraph completes the argument and carries important context through the end of the document.</p>
@@ -125,6 +127,8 @@ public sealed class ExtractCommandTests
                      "Historical outline content",
                      "Quoted evidence in a legacy list container",
                      "Nested legacy outline text",
+                     "ANSWER",
+                     "Second complex table entry remains visible",
                      "Middle passage",
                      "source link",
                      "longer cited passage",
@@ -161,6 +165,7 @@ public sealed class ExtractCommandTests
         Assert.Equal("Ready", preview.Disposition);
         Assert.True(preview.PreviewOnly);
         Assert.True(preview.HasAcceptedExtractionPreview);
+        Assert.False(preview.PreviewRequiresReview);
         Assert.Contains("<h1>", preview.RenderedMarkdownHtml, StringComparison.Ordinal);
         Assert.DoesNotContain("<script", preview.RenderedMarkdownHtml, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("https://remote.example.test/blocked.js", preview.RawHtml, StringComparison.Ordinal);
@@ -178,6 +183,9 @@ public sealed class ExtractCommandTests
         var converterLoss = Assert.Single(preview.LossLedger.Where(item =>
             item.StartsWith("converter-omitted-word-count:", StringComparison.Ordinal)));
         Assert.Equal("converter-omitted-word-count:0", converterLoss);
+        var sanitizationLoss = Assert.Single(preview.LossLedger.Where(item =>
+            item.StartsWith("sanitization-omitted-word-count:", StringComparison.Ordinal)));
+        Assert.Equal("sanitization-omitted-word-count:0", sanitizationLoss);
         Assert.Contains(preview.LossLedger, item =>
             item.StartsWith("candidate-selection-omitted-words:", StringComparison.Ordinal) &&
             item.Contains("sidebar", StringComparison.OrdinalIgnoreCase));
