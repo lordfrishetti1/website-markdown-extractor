@@ -535,6 +535,28 @@ public class HtmlCleanupServiceTests
     }
 
     [Fact]
+    public void Clean_PreservesWhitespaceBetweenInlineElements()
+    {
+        var document = ParseHtml("""
+            <html><body>
+              <p><span>First</span> <strong>second</strong></p>
+              <p><span>Joined</span><strong>words</strong></p>
+              <p><span>Comment</span> <!-- gap --> <span></span><strong>safe</strong></p>
+            </body></html>
+            """);
+
+        _service.Clean(document);
+
+        var paragraphs = document.QuerySelectorAll("p");
+        Assert.Equal("First second", paragraphs[0].TextContent);
+        Assert.Equal("Joinedwords", paragraphs[1].TextContent);
+        Assert.Equal("Comment safe", System.Text.RegularExpressions.Regex.Replace(
+            paragraphs[2].TextContent,
+            @"\s+",
+            " ").Trim());
+    }
+
+    [Fact]
     public void Sanitize_RemovesInlineEventsUnsafeUrlsAndMetaRefresh()
     {
         var document = ParseHtml("""

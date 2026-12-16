@@ -110,7 +110,7 @@ function render(data) {
         <span><b>Completeness</b> ${escapeHtml(data.preview.completenessStatus || "Unavailable")}
             ${data.preview.previewRequiresReview ? "(review required)" : ""}</span>
         <span><b>Saved human review</b> ${escapeHtml(
-            data.review?.overallVerdict || (data.review?.skipped ? "Skipped" : "Unreviewed")
+            data.review?.overall_verdict || (data.review?.skipped ? "Skipped" : "Unreviewed")
         )}</span>`;
     setView(previewMode);
     fill(data.review);

@@ -144,6 +144,7 @@ public sealed class ReviewInterfaceTests
             Assert.Equal("text/javascript", scriptResponse.Content.Headers.ContentType?.MediaType);
             Assert.Contains("initForm();", script, StringComparison.Ordinal);
             Assert.Contains("loadState();", script, StringComparison.Ordinal);
+            Assert.Contains("data.review?.overall_verdict ||", script, StringComparison.Ordinal);
         }
         finally
         {

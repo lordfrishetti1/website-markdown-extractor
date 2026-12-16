@@ -286,6 +286,8 @@ public sealed class ReviewPreviewService
                 $"Removed unsafe URLs: {converted.Sanitization.RemovedUnsafeUrlCount}",
                 $"Preserved fallback text: {converted.Sanitization.PreservedFallbackTextCount}"
             })
+            .Concat(converted.Sanitization.Decisions.Select(decision =>
+                $"Sanitization decision: {decision.Category}/{decision.Signal}: {decision.Description}"))
             .ToArray();
         var sanitizationLossCount = GetLossCount(
             converted.LossLedger,

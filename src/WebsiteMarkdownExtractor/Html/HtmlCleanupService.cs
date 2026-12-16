@@ -604,7 +604,10 @@ public sealed class HtmlCleanupService
                 // Remove leading/trailing whitespace from text nodes that only contain whitespace
                 if (string.IsNullOrWhiteSpace(normalized))
                 {
-                    normalized = string.Empty;
+                    normalized = HasContentSibling(textNode.PreviousSibling, previous: true) &&
+                                 HasContentSibling(textNode.NextSibling, previous: false)
+                        ? " "
+                        : string.Empty;
                 }
 
                 textNode.Data = normalized;
@@ -624,6 +627,41 @@ public sealed class HtmlCleanupService
                 NormalizeWhitespaceRecursive(child);
             }
         }
+    }
+
+    private static bool HasContentSibling(INode? node, bool previous)
+    {
+        while (node is not null)
+        {
+            if (node.NodeType == NodeType.Comment ||
+                node is IText textNode && string.IsNullOrWhiteSpace(textNode.Data))
+            {
+                node = previous ? node.PreviousSibling : node.NextSibling;
+                continue;
+            }
+
+            if (node is IText text)
+            {
+                return !string.IsNullOrWhiteSpace(text.Data);
+            }
+
+            if (node is IElement element)
+            {
+                if (element.TagName.Equals("br", StringComparison.OrdinalIgnoreCase) ||
+                    element.TagName.Equals("img", StringComparison.OrdinalIgnoreCase) ||
+                    !string.IsNullOrWhiteSpace(element.TextContent))
+                {
+                    return true;
+                }
+
+                node = previous ? node.PreviousSibling : node.NextSibling;
+                continue;
+            }
+
+            return false;
+        }
+
+        return false;
     }
 
     /// <summary>

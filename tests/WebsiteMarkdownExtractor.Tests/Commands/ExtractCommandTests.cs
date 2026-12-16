@@ -175,6 +175,10 @@ public sealed class ExtractCommandTests
         Assert.NotEqual(preview.RawMarkdown, preview.RenderedMarkdownHtml);
         Assert.Contains(preview.DiagnosticItems, item =>
             item.StartsWith("Content completeness:", StringComparison.Ordinal));
+        Assert.Contains(preview.DiagnosticItems, item =>
+            item.StartsWith(
+                "Sanitization decision: active-content/removed-executable-element:",
+                StringComparison.Ordinal));
         Assert.EndsWith(preview.Markdown, extractedDocument.TrimEnd(), StringComparison.Ordinal);
         Assert.Contains(preview.LossLedger, item =>
             item.StartsWith("selected-region-visible-characters:", StringComparison.Ordinal));
