@@ -281,6 +281,13 @@ public sealed class PageExtractionPipeline
             }
         }
 
+        var questionnaireService = new QuestionnaireContentReconstructionService();
+        var questionnaireReconstruction = questionnaireService.Reconstruct(document);
+        if (questionnaireReconstruction is not null)
+        {
+            questionnaireService.ReplaceQuestionnaireTable(document, questionnaireReconstruction);
+        }
+
         var selectedContentHtml = document.Body?.InnerHtml ?? string.Empty;
         var beforeSanitizationText = HtmlTextUtilities.GetVisibleText(document.Body);
         var sanitization = new HtmlCleanupService().Sanitize(document);
@@ -321,6 +328,12 @@ public sealed class PageExtractionPipeline
         {
             excludedItems.Add(
                 $"candidate-selection:{selected.MatchedSelector ?? selected.Element.LocalName}");
+        }
+
+        if (questionnaireReconstruction is not null)
+        {
+            excludedItems.Add(
+                $"questionnaire-reconstruction:questions={questionnaireReconstruction.QuestionCount}:choices={questionnaireReconstruction.ChoiceCount}");
         }
 
         excludedItems.AddRange(analysis.Boilerplate.Decisions

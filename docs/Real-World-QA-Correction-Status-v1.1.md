@@ -2,7 +2,7 @@
 
 **Workstream:** `REAL-WORLD-QA-CORRECTIONS`  
 **Plan:** [Real-World-QA-Correction-Plan-v1.1.md](./Real-World-QA-Correction-Plan-v1.1.md)  
-**Status:** WME-QA-01 through WME-QA-08 are **COMPLETE**; WME-QA-09 is **NOT STARTED**.
+**Status:** WME-QA-01 through WME-QA-09 are **COMPLETE**.
 
 This document tracks the proposed QA-correction workstream only. It does not replace or modify the main v1.1 implementation status or the confidence-model status. Existing implementation milestones 32–44 and confidence-model milestones 45–49 remain **COMPLETE**. Confidence-model Milestone 50 remains **IN PROGRESS**; Milestone 51 remains **NOT STARTED/BLOCKED** pending Milestone 50's independent human-label and held-out metric gates.
 
@@ -20,7 +20,7 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 | WME-QA-06 | Resolve image purpose and missing-asset evidence | P1 | WME-QA-04; table interaction with WME-QA-05 | 5, 11, 16, 49 | COMPLETE |
 | WME-QA-07 | Reconstruct historical headings, outlines, quotations, and Markdown | P1 | WME-QA-01, WME-QA-04, WME-QA-05 | 4, 7, 16, 22, 37, 49, 51 | COMPLETE |
 | WME-QA-08 | Separate title, author/date/category, and article body | P2 | WME-QA-01, WME-QA-02, WME-QA-07 | 51 | COMPLETE |
-| WME-QA-09 | Reconstruct educational questionnaires safely | P2 | WME-QA-02, WME-QA-04, WME-QA-05 | 30 | NOT STARTED |
+| WME-QA-09 | Reconstruct educational questionnaires safely | P2 | WME-QA-02, WME-QA-04, WME-QA-05 | 30 | COMPLETE |
 
 ## Per-milestone status
 
@@ -133,10 +133,16 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 
 ### WME-QA-09 — Reconstruct educational questionnaires safely
 
-- **Status:** NOT STARTED
-- **Completion evidence:** None.
-- **Blockers:** WME-QA-02, WME-QA-04, and WME-QA-05.
-- **Stop conditions:** Do not invent correct answers or allow form submission, controls, scripts, or event handlers to execute.
+- **Status:** COMPLETE
+- **Confirmed root causes:** Sample 30 is `NeedsReview` because content-candidate selection is inconclusive; the diagnostic-only early return in `ReviewPreviewService` therefore returned no accepted Markdown and previously had no safe questionnaire reconstruction. Separately, the normal cleanup path removes form subtrees without preserving their contents, and generic conversion does not turn interactive controls into readable choices. The report's blank-preview symptom was therefore caused by the review-preview early return, while form cleanup was a confirmed content-loss risk rather than the cause of the current non-Ready disposition.
+- **Correction implemented:** Added a conservative questionnaire reconstructor for tables with repeated question prompts and answer-control rows. It retains visible prompt/choice wording and available choice markers, removes controls and submission machinery, and does not use checked/selected state or infer answers. The shared conversion pipeline applies the safe reconstruction to its isolated document clone. For non-Ready pages, the review preview exposes a separately labeled diagnostic-only reconstruction while leaving accepted Markdown empty, `NeedsReview` unchanged, and the page disposition/scoring untouched. The rendered preview is sandboxed; the raw view continues to escape source HTML.
+- **Files changed:** `src/WebsiteMarkdownExtractor/Html/QuestionnaireContentReconstructionService.cs`, `src/WebsiteMarkdownExtractor/Discovery/PageExtractionPipeline.cs`, `src/WebsiteMarkdownExtractor/Review/ReviewPreviewService.cs`, `src/WebsiteMarkdownExtractor/Review/review.js`, `tests/WebsiteMarkdownExtractor.Tests/Html/QuestionnaireContentReconstructionServiceTests.cs`, `tests/WebsiteMarkdownExtractor.Tests/Review/ReviewInterfaceTests.cs`, and this status document.
+- **Regression coverage:** Synthetic tests cover radio, checkbox, and text inputs; visible and missing labels; button markers and select choices; numbered questions; nested tables; submit/reset controls; form actions; event handlers; omission of text-input response values and checked state; ordinary-table/single-question non-matches; source immutability; conversion-pipeline sanitization; and diagnostic-only review rendering. Existing form/navigation cleanup tests remain green.
+- **Release validation:** Focused questionnaire, review-interface, cleanup, and converter tests passed **112/112**. `dotnet build .\WebsiteMarkdownExtractor.sln -c Release --no-restore` succeeded with **0 warnings and 0 errors** after stopping the disposable review server that had held the application assembly open. `dotnet test .\WebsiteMarkdownExtractor.sln -c Release --no-restore` passed **641/641**, including existing dry-run/extract parity and safe-rerun coverage. `git diff --check` passed.
+- **Read-only real-world validation:** Sample 30 is manifest tuning row `L:\999 - Websites\CoC\livingletters_org\lesson6q1c2.htm`; its manifest SHA-256 `6f7accad24e4efddb6998ad65f994b2ee46488aea170bb53bd744341c288e3ff` matched before and after validation. In the actual browser review interface, the page remained `Unknown` / `NeedsReview`, source identity was Verified, and no accepted preview or review judgment was produced. The safe diagnostic rendered **10 questions and 25 choices**; a browser-side comparison of the source table's 71 rows confirmed the question and choice text arrays matched exactly. The diagnostic frame contained no forms, inputs, buttons, selects, textareas, or scripts.
+- **Remaining limitations:** Candidate selection remains inconclusive for Sample 30, so its reconstruction is intentionally review-only and is not an accepted extraction. The reconstruction requires a repeated prompt/choice structure; ambiguous or non-matching tables continue through the existing conservative path.
+- **Safety:** No archived HTML, production Markdown, production manifest, or human label was modified; no production extraction was performed. No confidence weights, thresholds, or page-disposition logic were changed. Milestone 50 remains **IN PROGRESS** and Milestone 51 remains **NOT STARTED/BLOCKED**.
+- **Acceptance:** All WME-QA-09 acceptance criteria passed. No later QA correction milestone is defined in the current plan; do not begin Confidence-model Milestone 51.
 
 ## Workstream-wide validation and safety state
 
@@ -153,5 +159,6 @@ The supplied findings identify 17 reported sample numbers. Sixteen source paths 
 - **WME-QA-06 validation:** Focused asset/converter/review-preview regressions passed **77/77**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **624/624**. Samples 5 and 11 matched their tuning-manifest identities and post-preview SHA-256 fingerprints. WME-QA-06 is **COMPLETE**.
 - **WME-QA-07 validation:** Focused converter/structure/output-quality regressions passed **84/84**, the Release build had **0 warnings and 0 errors**, and the complete Release test suite passed **630/630**. Samples 4, 22, 37, and 49 matched their tuning-manifest SHA-256 fingerprints after Release preview validation. WME-QA-07 is **COMPLETE**.
 - **WME-QA-08 validation:** Sample 51 matched its tuning-manifest path and SHA-256 after read-only Release preview. Title, author, exact visible date/time, category, and the separated article body were verified; the Release build succeeded with **0 warnings and 0 errors**, and the complete Release suite passed **636/636**. WME-QA-08 is **COMPLETE**.
-- **Next QA milestone:** WME-QA-09 — Reconstruct educational questionnaires safely. It remains **NOT STARTED**; it is identified but was not started in this session.
+- **WME-QA-09 validation:** Sample 30 matched its tuning-manifest SHA-256 before and after read-only browser preview. Its 10 question prompts and 25 choices matched the source table exactly; the interface remained diagnostic-only with no executable controls or saved judgment. Focused tests passed **112/112**, the Release build succeeded with **0 warnings and 0 errors**, and the complete Release suite passed **641/641**. WME-QA-09 is **COMPLETE**.
+- **Next QA milestone:** None is defined after WME-QA-09 in the current correction plan. Confidence-model Milestone 51 remains separately **NOT STARTED/BLOCKED** pending Milestone 50's independent gates.
 

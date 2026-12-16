@@ -132,12 +132,23 @@ function setView(mode) {
             ? `<iframe sandbox="" title="Rendered Markdown" srcdoc="${escapeAttribute(
                 renderedMarkdownDocument(current.preview.renderedMarkdownHtml)
             )}"></iframe>`
-            : `<pre>No accepted extraction preview: ${escapeHtml(
+            : current.preview.diagnosticPreviewMarkdown
+                ? `<div class="diagnostic-preview">
+                    <strong>Diagnostic-only questionnaire reconstruction — not accepted output</strong>
+                    <iframe sandbox="" title="Diagnostic questionnaire reconstruction" srcdoc="${escapeAttribute(
+                        renderedMarkdownDocument(current.preview.renderedDiagnosticPreviewHtml)
+                    )}"></iframe>
+                   </div>`
+                : `<pre>No accepted extraction preview: ${escapeHtml(
                 current.preview.dispositionReason || current.preview.disposition || "Disposition unavailable."
             )}</pre>`;
     } else if (mode === "raw") {
         $("#left").innerHTML = `<pre>${escapeHtml(current.preview.rawHtml)}</pre>`;
-        $("#right").innerHTML = `<pre>${escapeHtml(current.preview.rawMarkdown)}</pre>`;
+        $("#right").innerHTML = current.preview.diagnosticPreviewMarkdown
+            ? `<pre>Diagnostic-only questionnaire reconstruction — not accepted output\n\n${escapeHtml(
+                current.preview.diagnosticPreviewMarkdown
+            )}</pre>`
+            : `<pre>${escapeHtml(current.preview.rawMarkdown)}</pre>`;
     } else if (mode === "diagnostics") {
         $("#left").innerHTML = `<pre>${escapeHtml((current.preview.diagnosticItems || []).join("\n") ||
             current.preview.diagnostics || "No diagnostics available.")}</pre>`;

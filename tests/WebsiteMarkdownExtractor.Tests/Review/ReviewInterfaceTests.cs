@@ -150,6 +150,8 @@ public sealed class ReviewInterfaceTests
             Assert.Contains("data.review?.overall_verdict ||", script, StringComparison.Ordinal);
             Assert.Contains("data.preview.classificationKind", script, StringComparison.Ordinal);
             Assert.Contains("data.preview.diagnosticOnly", script, StringComparison.Ordinal);
+            Assert.Contains("current.preview.diagnosticPreviewMarkdown", script, StringComparison.Ordinal);
+            Assert.Contains("Diagnostic-only questionnaire reconstruction", script, StringComparison.Ordinal);
             Assert.Contains("Extracted metadata", script, StringComparison.Ordinal);
             Assert.Contains("current.preview.titleEvidence", script, StringComparison.Ordinal);
             Assert.Contains("current.preview.metadataEvidence", script, StringComparison.Ordinal);
@@ -159,6 +161,87 @@ public sealed class ReviewInterfaceTests
         {
             server.Stop();
             Directory.Delete(temp, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UncertainQuestionnairePreviewRemainsDiagnosticOnlyAndReadable()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "wme-review-questionnaire-" + Guid.NewGuid().ToString("N"));
+        var sourceRoot = Path.Combine(temp, "source");
+        var websiteRoot = Path.Combine(sourceRoot, "fixture.org");
+        Directory.CreateDirectory(websiteRoot);
+        File.WriteAllText(
+            Path.Combine(websiteRoot, "quiz.html"),
+            """
+            <!doctype html><html><body>
+              <form action="/submit" onsubmit="return false">
+                <table>
+                  <tr><td>1. Which statement is true?</td></tr>
+                  <tr><td><input type="radio" name="q1" value="a"> First choice</td></tr>
+                  <tr><td><input type="radio" name="q1" value="b"> Second choice</td></tr>
+                  <tr><td>2. Which amount is described?</td></tr>
+                  <tr><td><input type="text" name="q2"><input type="button" value="A"> 500 years</td></tr>
+                  <tr><td><input type="text" name="q2"><input type="button" value="B"> 1000 years</td></tr>
+                </table>
+                <input type="submit" value="Submit">
+              </form>
+            </body></html>
+            """);
+
+        try
+        {
+            var configuration = new ExtractorConfiguration
+            {
+                ConfigVersion = YamlConfigurationLoader.SupportedConfigVersion,
+                Websites = new List<WebsiteConfiguration>
+                {
+                    new()
+                    {
+                        Name = "fixture.org",
+                        Match = new WebsiteMatchConfiguration
+                        {
+                            SourceDirectories = new List<string> { "fixture.org" }
+                        }
+                    }
+                }
+            };
+            var collection = new WebsiteDiscoveryService().Discover(sourceRoot, configuration);
+            var inventory = Assert.Single(new HtmlFileDiscoveryService().Discover(collection).Websites);
+            var loader = new HtmlDocumentLoader();
+            var pages = new List<HtmlDocumentLoadResult>();
+            foreach (var file in inventory.HtmlFiles)
+            {
+                pages.Add(await loader.LoadAsync(file, inventory.Website, configuration));
+            }
+
+            var templates = new TemplateDiscoveryService().Discover(inventory, pages);
+            var preview = new ReviewPreviewService(configuration).GenerateFromExtractionContext(
+                Assert.Single(pages),
+                inventory,
+                pages,
+                templates,
+                configuration,
+                sourceRoot);
+
+            Assert.NotEqual("Ready", preview.Disposition);
+            Assert.True(preview.DiagnosticOnly);
+            Assert.False(preview.HasAcceptedExtractionPreview);
+            Assert.Empty(preview.Markdown);
+            Assert.Contains("1. Which statement is true?", preview.DiagnosticPreviewMarkdown, StringComparison.Ordinal);
+            Assert.Contains("First choice", preview.DiagnosticPreviewMarkdown, StringComparison.Ordinal);
+            Assert.Contains("A. 500 years", preview.DiagnosticPreviewMarkdown, StringComparison.Ordinal);
+            Assert.Contains("no response or correct answer was inferred", preview.DiagnosticItems.Single(item =>
+                item.Contains("Diagnostic questionnaire reconstruction:", StringComparison.Ordinal)));
+            Assert.Contains("<ul>", preview.RenderedDiagnosticPreviewHtml, StringComparison.Ordinal);
+            Assert.DoesNotContain("<input", preview.RenderedDiagnosticPreviewHtml, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (Directory.Exists(temp))
+            {
+                Directory.Delete(temp, recursive: true);
+            }
         }
     }
 

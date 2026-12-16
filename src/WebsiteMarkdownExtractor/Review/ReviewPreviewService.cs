@@ -17,6 +17,8 @@ public sealed class ReviewPreview
     public string Diagnostics { get; init; } = "";
     public string[] DiagnosticItems { get; init; } = Array.Empty<string>();
     public string[] LossLedger { get; init; } = Array.Empty<string>();
+    public string DiagnosticPreviewMarkdown { get; init; } = "";
+    public string RenderedDiagnosticPreviewHtml { get; init; } = "";
     public AssetReferenceEvidence[] AssetReferences { get; init; } = Array.Empty<AssetReferenceEvidence>();
     public AssetReferenceEvidence[] SourceAssetReferences { get; init; } = Array.Empty<AssetReferenceEvidence>();
     public string? SourceStatus { get; init; }
@@ -274,9 +276,24 @@ public sealed class ReviewPreviewService
 
         if (analysis.Disposition.Kind != PageDispositionDecisionKind.Ready)
         {
+            var questionnaire = new QuestionnaireContentReconstructionService()
+                .Reconstruct((IHtmlDocument)loaded.Document);
+            if (questionnaire is not null)
+            {
+                diagnostics = diagnostics
+                    .Append(
+                        $"Diagnostic questionnaire reconstruction: {questionnaire.QuestionCount} question(s), " +
+                        $"{questionnaire.ChoiceCount} choice(s); no response or correct answer was inferred.")
+                    .ToArray();
+            }
+
             return new ReviewPreview
             {
                 RawHtml = rawHtml,
+                DiagnosticPreviewMarkdown = questionnaire?.Markdown ?? "",
+                RenderedDiagnosticPreviewHtml = questionnaire is null
+                    ? ""
+                    : ReviewMarkdownRenderer.Render(questionnaire.Markdown),
                 Diagnostics = string.Join("\n", diagnostics),
                 DiagnosticItems = diagnostics,
                 SourceAssetReferences = sourceAssetReferences,
